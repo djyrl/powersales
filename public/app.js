@@ -12,6 +12,10 @@ function fmtYuan(v) {
   return `${n < 0 ? '-' : ''}¥${Math.abs(n).toLocaleString('zh-CN')}`;
 }
 
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
 function showToast(msg, isError = false) {
   const el = document.getElementById('toast');
   el.textContent = msg;
@@ -44,7 +48,7 @@ function setupTabs() {
       p.classList.toggle('active', p.id === `tab-${tab}`);
     });
     if (appState) {
-      requestAnimationFrame(() => renderCharts(appState));
+      renderCharts(appState);
     }
   });
 }
@@ -126,6 +130,10 @@ function renderAll(state) {
   renderForecastTab(state);
   renderShadowTab(state);
   renderRedlineTab(state);
+  if (state.p2) {
+    renderRetailTab(state);
+    renderPortfolioTab(state);
+  }
   requestAnimationFrame(() => renderCharts(state));
 }
 
@@ -583,6 +591,500 @@ function renderCharts(state) {
   drawLoadChart(state);
   drawPriceChart(state);
   drawHourlyMarginChart(state);
+  if (state.p2) {
+    drawRetailScenarioChart(state);
+    drawFrontierChart(state);
+  }
+}
+
+// ==================== P2：零售套餐智能精算 Agent 渲染与图表 ====================
+
+function fillRetailForm(cfg) {
+  document.getElementById('rtCustomerName').value = cfg.customerName;
+  document.getElementById('rtProfile').value = cfg.profile;
+  document.getElementById('rtAnnualMwh').value = cfg.annualMwh;
+  document.getElementById('rtFloatSpread').value = cfg.floatSpread;
+  document.getElementById('rtLinkedRatio').value = cfg.linkedRatioPct;
+  document.getElementById('rtCreditGrade').value = cfg.creditGrade;
+  document.getElementById('rtIndustry').value = cfg.industry;
+  document.getElementById('rtHighEnergy').checked = Boolean(cfg.highEnergy);
+}
+
+function readRetailForm() {
+  return {
+    customerName: document.getElementById('rtCustomerName').value,
+    profile: document.getElementById('rtProfile').value,
+    annualMwh: Number(document.getElementById('rtAnnualMwh').value),
+    floatSpread: Number(document.getElementById('rtFloatSpread').value),
+    linkedRatioPct: Number(document.getElementById('rtLinkedRatio').value),
+    creditGrade: document.getElementById('rtCreditGrade').value,
+    industry: document.getElementById('rtIndustry').value,
+    highEnergy: document.getElementById('rtHighEnergy').checked,
+  };
+}
+
+function renderRetailTab(state) {
+  const { retailProfiles, retailSimulation: sim, retailQuotes } = state.p2;
+  fillRetailForm(sim.input);
+
+  const riskBadgeCls = sim.riskLevel === 'HIGH' ? 'red' : sim.riskLevel === 'MEDIUM' ? 'amber' : 'green';
+  document.getElementById('retailRiskTag').textContent =
+    `风控等级：${sim.riskLevel === 'HIGH' ? '高风险拦截' : sim.riskLevel === 'MEDIUM' ? '中风险提示' : '低风险绿灯'}`;
+
+  document.getElementById('retailKpiStrip').innerHTML = `
+    <div class="strip-item">
+      <span>年化加权预期度电毛利</span>
+      <strong class="${sim.expectedUnitMargin >= 4 ? 'num-pos' : sim.expectedUnitMargin < 2 ? 'num-neg' : ''}">${sim.expectedUnitMargin.toFixed(2)} 元/MWh</strong>
+    </div>
+    <div class="strip-item">
+      <span>预期年化总毛利贡献</span>
+      <strong class="${sim.annualExpectedMarginWan >= 0 ? 'num-pos' : 'num-neg'}">${fmtNum(sim.annualExpectedMarginWan, 1)} 万元</strong>
+    </div>
+    <div class="strip-item">
+      <span>盈亏平衡最低浮动价</span>
+      <strong>${sim.breakEvenSpread.toFixed(2)} 元/MWh</strong>
+    </div>
+    <div class="strip-item">
+      <span>AI 推荐安全报价区间（限价2–20）</span>
+      <strong style="color:var(--cyan);">+${sim.recommendedRange[0]} ～ +${sim.recommendedRange[1]} 元/MWh</strong>
+    </div>
+  `;
+
+  document.getElementById('retailProfilesGrid').innerHTML = retailProfiles
+    .map(
+      (p) => `
+      <div class="profile-card ${sim.input.customerName === p.name ? 'selected' : ''}" data-profile-id="${p.id}">
+        <strong title="${p.name}">${p.name}</strong>
+        <div style="color:var(--cyan);margin-bottom:2px;">${p.clusterName.split('（')[0]}</div>
+        <div style="color:var(--text-dim);">峰谷比 ${p.peakValleyRatio}｜晚峰 ${p.eveningSharePct}%</div>
+        <div style="margin-top:4px;display:flex;justify-content:space-between;align-items:center;">
+          <span>现价 +${p.floatSpread}</span>
+          <span class="status-badge ${p.curveRiskPremium >= 4 ? 'amber' : 'green'}">${p.tag}</span>
+        </div>
+      </div>
+    `
+    )
+    .join('');
+
+  document.getElementById('retailFormulaAudit').textContent = `确定性复算：${sim.formulaAudit}`;
+
+  document.getElementById('retailRuleChecks').innerHTML = sim.ruleChecks
+    .map(
+      (r) => `
+      <div class="rule-check-item ${r.status}">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
+          <strong>${r.code} · ${r.title}</strong>
+          <span class="status-badge ${r.status === 'BLOCK' ? 'red' : r.status === 'WARN' ? 'amber' : 'green'}">${r.status}</span>
+        </div>
+        <div style="color:var(--text-dim);">${r.detail}</div>
+      </div>
+    `
+    )
+    .join('');
+
+  document.getElementById('retailQuotesBody').innerHTML = retailQuotes
+    .map(
+      (q) => `
+      <tr>
+        <td><strong>${q.quoteNo}</strong></td>
+        <td>
+          <strong>${q.customerName}</strong>
+          <div><span class="meta-tag">${q.industry}</span> ${q.highEnergy ? '<span class="status-badge amber">高耗能·无上限</span>' : ''}</div>
+        </td>
+        <td>${fmtNum(q.annualMwh)}</td>
+        <td>联动 ${q.linkedRatioPct}%<br/><small style="color:var(--cyan);">浮动 +${q.floatSpread} 元/MWh</small></td>
+        <td class="${q.expectedUnitMargin >= 0 ? 'num-pos' : 'num-neg'}">${q.expectedUnitMargin} 元/MWh<br/><small style="color:var(--text-dim);">${fmtNum(q.annualExpectedMarginWan, 1)} 万元/年</small></td>
+        <td><span class="status-badge ${q.riskLevel === 'HIGH' ? 'red' : q.riskLevel === 'MEDIUM' ? 'amber' : 'green'}">${q.riskLevel}</span></td>
+        <td>${q.operator}<br/><small style="color:var(--text-dim);">${q.status}（${q.signedAt}）</small></td>
+      </tr>
+    `
+    )
+    .join('');
+
+  // 保存风险标识便于交互参考
+  document.getElementById('retailApproveForm').dataset.riskBadge = riskBadgeCls;
+}
+
+function drawRetailScenarioChart(state) {
+  const canvas = document.getElementById('retailScenarioChart');
+  const env = prepCanvas(canvas);
+  if (!env) return;
+  const { ctx, w, h } = env;
+  const pad = { top: 24, right: 20, bottom: 32, left: 48 };
+  const items = state.p2.retailSimulation.scenarioResults;
+
+  const vals = items.flatMap((x) => [x.unitMarginYuanPerMwh, x.curveAndBasisCost, 0]);
+  const yMax = Math.ceil((Math.max(12, ...vals) * 1.15) / 5) * 5;
+  const yMin = Math.floor((Math.min(-6, ...vals) * 1.2) / 5) * 5;
+
+  drawGrid(ctx, pad, w, h, yMin, yMax, 4, '元/MWh');
+  const plotW = w - pad.left - pad.right;
+  const plotH = h - pad.top - pad.bottom;
+  const yOf = (v) => pad.top + ((yMax - v) / (yMax - yMin)) * plotH;
+  const zeroY = yOf(0);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath();
+  ctx.moveTo(pad.left, zeroY);
+  ctx.lineTo(w - pad.right, zeroY);
+  ctx.stroke();
+
+  const step = plotW / items.length;
+  const barW = Math.min(54, step * 0.45);
+
+  items.forEach((it, i) => {
+    const cx = pad.left + step * (i + 0.5);
+    const yVal = yOf(it.unitMarginYuanPerMwh);
+    ctx.fillStyle = it.unitMarginYuanPerMwh >= 0 ? 'rgba(34, 197, 94, 0.78)' : 'rgba(244, 63, 94, 0.82)';
+    ctx.fillRect(cx - barW / 2, Math.min(yVal, zeroY), barW, Math.max(3, Math.abs(yVal - zeroY)));
+
+    ctx.fillStyle = '#e6f2ff';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.fillText(
+      `${it.unitMarginYuanPerMwh >= 0 ? '+' : ''}${it.unitMarginYuanPerMwh}`,
+      cx,
+      it.unitMarginYuanPerMwh >= 0 ? yVal - 6 : yVal + 13
+    );
+
+    ctx.fillStyle = '#8fb3d4';
+    ctx.font = '11px sans-serif';
+    ctx.fillText(it.name.split('（')[0], cx, h - 10);
+  });
+
+  // 叠加风险成本折线
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  items.forEach((it, i) => {
+    const cx = pad.left + step * (i + 0.5);
+    if (i === 0) ctx.moveTo(cx, yOf(it.curveAndBasisCost));
+    else ctx.lineTo(cx, yOf(it.curveAndBasisCost));
+  });
+  ctx.stroke();
+
+  attachChartHover(canvas, 'retailTooltip', items, pad, plotW, (it) => `
+    <strong>${it.name}（权重 ${it.weightPct}%）</strong><br/>
+    情景度电毛利：<strong>${it.unitMarginYuanPerMwh >= 0 ? '+' : ''}${it.unitMarginYuanPerMwh} 元/MWh</strong><br/>
+    曲线与现货风险成本：${it.curveAndBasisCost} 元/MWh<br/>
+    分期毛利贡献：${it.marginWan} 万元
+  `);
+}
+
+// ==================== P2：月度/月内仓位运筹助手渲染与有效前沿图 ====================
+
+function renderPortfolioTab(state) {
+  const pf = state.p2.portfolio;
+  document.getElementById('pfWaterTag').textContent = `${pf.waterPeriodName}｜限价上限 ¥${pf.seasonalCap}/MWh`;
+
+  document.querySelectorAll('#riskProfileBtns .seg-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.risk === pf.riskProfile);
+  });
+
+  const slider = document.getElementById('pfTargetCovSlider');
+  slider.value = pf.recommended.coveragePct;
+  document.getElementById('pfTargetCovVal').textContent =
+    pf.customTargetCoveragePct !== null
+      ? `${pf.recommended.coveragePct}%（手动）`
+      : `${pf.recommended.coveragePct}%（AI最优点）`;
+
+  document.getElementById('pfCompareStrip').innerHTML = `
+    <div class="strip-item">
+      <span>签约覆盖率（当前 → 目标）</span>
+      <strong>${pf.current.coveragePct}% → <span style="color:var(--cyan);">${pf.recommended.coveragePct}%</span></strong>
+    </div>
+    <div class="strip-item">
+      <span>预期月度净毛利增厚</span>
+      <strong class="${pf.recommended.marginUpliftWan >= 0 ? 'num-pos' : 'num-neg'}">${pf.recommended.marginUpliftWan >= 0 ? '+' : ''}${pf.recommended.marginUpliftWan} 万元/月</strong>
+    </div>
+    <div class="strip-item">
+      <span>极端情景 CVaR95 风险压降</span>
+      <strong class="num-pos">-${Math.max(0, pf.recommended.cvarReductionWan)} 万元</strong>
+    </div>
+    <div class="strip-item">
+      <span>执行后同实控人份额（≤20%）</span>
+      <strong>${pf.recommended.projectedSameControllerSharePct}%（安全）</strong>
+    </div>
+  `;
+
+  document.getElementById('pfExplanation').textContent = `运筹求解结论：${pf.explanation}`;
+
+  const legsHtml = pf.legs
+    .map(
+      (leg, idx) => `
+      <div class="pf-leg-card" data-leg-idx="${idx}" data-channel-name="${leg.channelName}">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong>${idx + 1}. ${leg.channelName}</strong>
+          <span class="meta-tag">${leg.channelCode}</span>
+        </div>
+        <div style="font-size:11px;color:var(--text-dim);margin-top:3px;">${leg.rationale}</div>
+        <div class="pf-leg-inputs">
+          <label>
+            <span>拟增持电量（MWh）</span>
+            <input type="number" class="pf-leg-vol" value="${leg.volumeMwh}" min="0" step="500" />
+          </label>
+          <label>
+            <span>最高限价（≤¥${pf.seasonalCap}）</span>
+            <input type="number" class="pf-leg-price" value="${leg.limitPrice}" step="0.1" />
+          </label>
+        </div>
+      </div>
+    `
+    )
+    .join('');
+
+  document.getElementById('pfLegsContainer').innerHTML = legsHtml;
+
+  const execBtn = document.getElementById('pfExecuteBtn');
+  const guardHint = document.getElementById('pfGuardHint');
+  if (pf.recommended.neededAddMwh <= 0) {
+    guardHint.textContent = '当前仓位已达目标，如需加仓可手动调整各通道电量';
+    guardHint.style.color = '#bae6fd';
+  } else {
+    guardHint.textContent = `合计拟补仓 +${fmtNum(pf.recommended.neededAddMwh)} MWh｜严守水期限价与20%同控护栏`;
+    guardHint.style.color = '#86efac';
+  }
+  execBtn.disabled = false;
+}
+
+function drawFrontierChart(state) {
+  const canvas = document.getElementById('frontierChart');
+  const env = prepCanvas(canvas);
+  if (!env) return;
+  const { ctx, w, h } = env;
+  const pad = { top: 26, right: 54, bottom: 28, left: 56 };
+  const pf = state.p2.portfolio;
+  const pts = pf.frontierPoints;
+
+  const margins = pts.map((p) => p.expectedMonthlyMarginWan);
+  const yMin = Math.floor((Math.min(...margins) * 0.9) / 50) * 50;
+  const yMax = Math.ceil((Math.max(...margins) * 1.1) / 50) * 50;
+
+  drawGrid(ctx, pad, w, h, yMin, yMax, 4, '净毛利(万)');
+  const plotW = w - pad.left - pad.right;
+  const plotH = h - pad.top - pad.bottom;
+
+  const minCov = pts[0].coveragePct;
+  const maxCov = pts[pts.length - 1].coveragePct;
+  const xOfCov = (cov) => pad.left + ((clamp(cov, minCov, maxCov) - minCov) / (maxCov - minCov)) * plotW;
+  const yOfM = (v) => pad.top + ((yMax - v) / (yMax - yMin)) * plotH;
+
+  const cvars = pts.map((p) => p.cvar95LossWan);
+  const cMax = Math.ceil((Math.max(...cvars) * 1.15) / 50) * 50;
+  const yOfC = (v) => pad.top + ((cMax - v) / cMax) * plotH;
+
+  // X轴刻度
+  ctx.fillStyle = '#8fb3d4';
+  ctx.textAlign = 'center';
+  ctx.font = '11px sans-serif';
+  pts.forEach((p, i) => {
+    if (i % 2 === 0) ctx.fillText(`${p.coveragePct}%`, xOfCov(p.coveragePct), h - 8);
+  });
+
+  // 80% 考核断崖红虚线
+  const x80 = xOfCov(80);
+  ctx.save();
+  ctx.strokeStyle = '#f43f5e';
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([5, 4]);
+  ctx.beginPath();
+  ctx.moveTo(x80, pad.top);
+  ctx.lineTo(x80, h - pad.bottom);
+  ctx.stroke();
+  ctx.fillStyle = '#fda4af';
+  ctx.fillText('80%红线', x80 + 24, pad.top + 12);
+  ctx.restore();
+
+  // 左轴预期月净毛利曲线
+  ctx.strokeStyle = '#22d3ee';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  pts.forEach((p, i) => (i === 0 ? ctx.moveTo(xOfCov(p.coveragePct), yOfM(p.expectedMonthlyMarginWan)) : ctx.lineTo(xOfCov(p.coveragePct), yOfM(p.expectedMonthlyMarginWan))));
+  ctx.stroke();
+
+  // 右轴 CVaR95 曲线
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  pts.forEach((p, i) => (i === 0 ? ctx.moveTo(xOfCov(p.coveragePct), yOfC(p.cvar95LossWan)) : ctx.lineTo(xOfCov(p.coveragePct), yOfC(p.cvar95LossWan))));
+  ctx.stroke();
+
+  ctx.fillStyle = '#f59e0b';
+  ctx.textAlign = 'left';
+  ctx.fillText('CVaR(万)', w - pad.right + 4, pad.top - 8);
+  ctx.fillText(`${cMax}`, w - pad.right + 4, pad.top + 6);
+  ctx.fillText('0', w - pad.right + 4, h - pad.bottom);
+
+  // 标记当前持仓点 & 目标优化点
+  const drawMarker = (cov, marginWan, color, label) => {
+    const mx = xOfCov(cov);
+    const my = yOfM(marginWan);
+    ctx.beginPath();
+    ctx.arc(mx, my, 5.5, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.fillText(label, mx, my - 10);
+  };
+
+  drawMarker(pf.current.coveragePct, pf.current.expectedMonthlyMarginWan, '#f43f5e', `当前 ${pf.current.coveragePct}%`);
+  drawMarker(pf.recommended.coveragePct, pf.recommended.expectedMonthlyMarginWan, '#22c55e', `目标 ${pf.recommended.coveragePct}%`);
+
+  attachChartHover(canvas, 'frontierTooltip', pts, pad, plotW, (p) => `
+    <strong>签约覆盖率 ${p.coveragePct}%</strong><br/>
+    预期月度净毛利：<strong>${p.expectedMonthlyMarginWan} 万元</strong><br/>
+    极端在险损失 CVaR95：${p.cvar95LossWan} 万元<br/>
+    80%考核罚金：${p.penaltyWan > 0 ? `${p.penaltyWan} 万元` : '¥0（合规）'}
+  `);
+}
+
+function setupP2Actions() {
+  // 点击 6 家客户画像卡片一键填充并精算
+  document.getElementById('retailProfilesGrid').addEventListener('click', async (e) => {
+    const card = e.target.closest('.profile-card');
+    if (!card || !appState?.p2) return;
+    const p = appState.p2.retailProfiles.find((x) => x.id === card.dataset.profileId);
+    if (!p) return;
+    try {
+      const res = await api('/api/p2/retail/simulate', 'POST', {
+        customerId: p.id,
+        customerName: p.name,
+        industry: p.industry,
+        profile: p.profile,
+        highEnergy: p.highEnergy,
+        creditGrade: p.creditGrade,
+        annualMwh: p.annualMwh,
+        linkedRatioPct: 80,
+        floatSpread: p.floatSpread,
+      });
+      appState = res.state;
+      renderAll(appState);
+      showToast(`已载入【${p.name}】并完成 4 情景精算`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // 运行零售精算
+  document.getElementById('retailSimForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api('/api/p2/retail/simulate', 'POST', readRetailForm());
+      appState = res.state;
+      renderAll(appState);
+      showToast(`精算完成：年化预期度电毛利 ${res.simulation.expectedUnitMargin} 元/MWh`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // 一键采用 AI 推荐下限报价
+  document.getElementById('applyRecSpreadBtn').addEventListener('click', async () => {
+    if (!appState?.p2) return;
+    const recMin = appState.p2.retailSimulation.recommendedRange[0];
+    document.getElementById('rtFloatSpread').value = recMin;
+    try {
+      const res = await api('/api/p2/retail/simulate', 'POST', readRetailForm());
+      appState = res.state;
+      renderAll(appState);
+      showToast(`已采用 AI 推荐安全浮动价 +${recMin} 元/MWh 并重算`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // 人工签批零售报价单
+  document.getElementById('retailApproveForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api('/api/p2/retail/approve', 'POST', {
+        input: readRetailForm(),
+        operator: document.getElementById('rtApprover').value,
+        comment: document.getElementById('rtComment').value,
+      });
+      appState = res.state;
+      renderAll(appState);
+      showToast(`签批成功！零售报价单 ${res.quote.quoteNo} 已受控写入 SoR 营销合同库`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // P2 仓位风险偏好切换
+  document.getElementById('riskProfileBtns').addEventListener('click', async (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    try {
+      const res = await api('/api/p2/portfolio/optimize', 'POST', { riskProfile: btn.dataset.risk });
+      appState = res.state;
+      renderAll(appState);
+      showToast(`已切换至【${res.portfolio.profileLabel}】，目标签约率 ${res.portfolio.recommended.coveragePct}%`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // 目标签约率滑块微调
+  const covSlider = document.getElementById('pfTargetCovSlider');
+  covSlider.addEventListener('input', () => {
+    document.getElementById('pfTargetCovVal').textContent = `${covSlider.value}%（手动）`;
+  });
+  covSlider.addEventListener('change', async () => {
+    try {
+      const res = await api('/api/p2/portfolio/optimize', 'POST', {
+        customTargetCoveragePct: Number(covSlider.value),
+      });
+      appState = res.state;
+      renderAll(appState);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // 恢复 AI 最优点
+  document.getElementById('pfResetOptBtn').addEventListener('click', async () => {
+    if (!appState?.p2) return;
+    try {
+      const res = await api('/api/p2/portfolio/optimize', 'POST', {
+        riskProfile: appState.p2.portfolio.riskProfile,
+      });
+      appState = res.state;
+      renderAll(appState);
+      showToast(`已恢复 AI 前沿最优签约率 ${res.portfolio.recommended.coveragePct}%`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // 人工签批并执行三通道组合补仓
+  document.getElementById('pfExecuteForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const legEls = Array.from(document.querySelectorAll('#pfLegsContainer .pf-leg-card'));
+    const legs = legEls.map((el) => ({
+      channelName: el.dataset.channelName,
+      volumeMwh: Number(el.querySelector('.pf-leg-vol').value),
+      limitPrice: Number(el.querySelector('.pf-leg-price').value),
+    }));
+    try {
+      const res = await api('/api/p2/portfolio/execute', 'POST', {
+        legs,
+        operator: document.getElementById('pfOperator').value,
+        comment: document.getElementById('pfComment').value,
+      });
+      appState = res.state;
+      renderAll(appState);
+      showToast(
+        `组合补仓签批成功！已写入 ${res.orders.length} 笔 SoR 合约，当前签约率升至 ${appState.kpis.coveragePct}%`
+      );
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
 }
 
 function drawLoadChart(state) {
@@ -832,6 +1334,7 @@ async function init() {
   setupTabs();
   setupScenarioControls();
   setupActions();
+  setupP2Actions();
   try {
     appState = await api('/api/state');
     renderAll(appState);

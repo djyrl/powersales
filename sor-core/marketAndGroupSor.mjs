@@ -49,6 +49,25 @@ export const SICHUAN_RULES = {
 export function createMarketAndGroupSor() {
   let orderSeq = 202612041;
   let preAuditSeq = 9001;
+  let retailQuoteSeq = 5001;
+
+  const retailQuotes = [
+    {
+      quoteNo: 'SC-RT-20265000',
+      customerName: '成都高新电子精密制造园',
+      industry: '先进制造',
+      highEnergy: false,
+      annualMwh: 960000,
+      linkedRatioPct: 80,
+      floatSpread: 14.2,
+      expectedUnitMargin: 11.8,
+      annualExpectedMarginWan: 1132.8,
+      riskLevel: 'LOW',
+      operator: '营销总监 · 林工',
+      signedAt: '2026-12-26 17:12:00',
+      status: '已签批归档·待交易中心电子签章',
+    },
+  ];
 
   const customers = [
     {
@@ -234,7 +253,103 @@ export function createMarketAndGroupSor() {
         totalContractMwh: Math.round(totalContractMwh),
         weightedContractPrice: Number(weightedPrice.toFixed(2)),
         groupFinanceLedger: structuredClone(groupFinanceLedger),
+        retailQuotes: structuredClone(retailQuotes),
       };
+    },
+
+    recordRetailQuote({
+      customerName,
+      industry,
+      highEnergy,
+      annualMwh,
+      linkedRatioPct,
+      floatSpread,
+      expectedUnitMargin,
+      annualExpectedMarginWan,
+      riskLevel,
+      operator,
+      comment,
+    }) {
+      const spread = Number(floatSpread);
+      if (Number.isNaN(spread) || spread < SICHUAN_RULES.retailFloatMin || spread > SICHUAN_RULES.retailFloatMax) {
+        throw new Error(
+          `违规拦截：四川零售套餐浮动价格须在 ${SICHUAN_RULES.retailFloatMin}–${SICHUAN_RULES.retailFloatMax} 元/MWh 区间内（当前申报 ${spread} 元/MWh）`
+        );
+      }
+      if (!customerName || Number(annualMwh) <= 0) {
+        throw new Error('客户名称与年用电量必须有效');
+      }
+      retailQuoteSeq += 1;
+      const quote = {
+        quoteNo: `SC-RT-2026${retailQuoteSeq}`,
+        customerName: String(customerName).trim(),
+        industry: industry || '大工业用户',
+        highEnergy: Boolean(highEnergy),
+        annualMwh: Math.round(Number(annualMwh)),
+        linkedRatioPct: Number(linkedRatioPct),
+        floatSpread: Number(spread.toFixed(2)),
+        expectedUnitMargin: Number(Number(expectedUnitMargin).toFixed(2)),
+        annualExpectedMarginWan: Number(Number(annualExpectedMarginWan).toFixed(1)),
+        riskLevel: riskLevel || 'LOW',
+        operator: (operator || '大客户总监 · 王工').trim(),
+        comment: comment || '经精算压力测试与风控条款核验后同意报价',
+        signedAt: nowStr(),
+        status: '已签批归档·已推送交易中心零售合同草案',
+      };
+      retailQuotes.unshift(quote);
+      return quote;
+    },
+
+    recordPortfolioOrders({ waterPeriod, legs, operator, strategyName }) {
+      const waterRule = SICHUAN_RULES.waterPeriods[waterPeriod] || SICHUAN_RULES.waterPeriods.dry;
+      if (!Array.isArray(legs) || legs.length === 0) {
+        throw new Error('组合执行指令不能为空');
+      }
+      const validLegs = legs.filter((l) => Number(l.volumeMwh) > 0);
+      if (validLegs.length === 0) {
+        throw new Error('所有通道拟增持电量均为 0，无需下单');
+      }
+
+      let totalAddMwh = 0;
+      for (const leg of validLegs) {
+        const chName = leg.channelName || leg.name || leg.channel || '交易通道';
+        const vol = Math.round(Number(leg.volumeMwh));
+        const price = Number(leg.limitPrice);
+        if (price > waterRule.midLongCap) {
+          throw new Error(
+            `违规拦截：通道【${chName}】限价 ${price} 元/MWh 超过${waterRule.name}限价上限 ${waterRule.midLongCap} 元/MWh`
+          );
+        }
+        totalAddMwh += vol;
+      }
+
+      const monthlyMarketMwh = SICHUAN_RULES.annualMarketScaleMwh / 12;
+      const currentTotal = (periodContracts[waterPeriod] || []).reduce((s, c) => s + c.volumeMwh, 0);
+      const projectedShare =
+        (groupFinanceLedger.sameControllerOtherSalesMwh + currentTotal + totalAddMwh) / monthlyMarketMwh;
+      if (projectedShare > SICHUAN_RULES.sameControllerCapRatio) {
+        throw new Error(
+          `违规拦截：组合执行后同实控人签约占比将达 ${(projectedShare * 100).toFixed(2)}%，突破 20% 监管上限`
+        );
+      }
+
+      const created = [];
+      for (const leg of validLegs) {
+        const chName = leg.channelName || leg.name || leg.channel || '交易通道';
+        orderSeq += 1;
+        const contractId = `SC-PO-${orderSeq}`;
+        const rec = {
+          contractId,
+          type: `${chName}（P2运筹·${strategyName}）`,
+          volumeMwh: Math.round(Number(leg.volumeMwh)),
+          priceYuanPerMwh: Number(Number(leg.limitPrice).toFixed(2)),
+          signedAt: nowStr(),
+          channel: `受控组合写回 · 审批人：${operator}`,
+        };
+        periodContracts[waterPeriod].unshift(rec);
+        created.push(rec);
+      }
+      return created;
     },
 
     recordIntradaySupplementOrder({ waterPeriod, volumeMwh, limitPrice, operator, proposalId }) {

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createMarketAndGroupSor } from './sor-core/marketAndGroupSor.mjs';
 import { createP1Engine } from './soi-engine/p1Engine.mjs';
+import { createP2Agents } from './soi-engine/p2Agents.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -11,6 +12,15 @@ const PORT = Number(process.env.PORT) || 3457;
 
 const sor = createMarketAndGroupSor();
 const engine = createP1Engine(sor);
+const p2Agents = createP2Agents({ sor, p1Engine: engine });
+
+function buildFullState() {
+  const p1State = engine.getState();
+  return {
+    ...p1State,
+    p2: p2Agents.getP2State(p1State),
+  };
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -48,31 +58,60 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (url.pathname === '/api/state' && req.method === 'GET') {
-      return sendJson(res, 200, engine.getState());
+      return sendJson(res, 200, buildFullState());
     }
 
     if (url.pathname === '/api/scenario' && req.method === 'POST') {
       const body = await readJsonBody(req);
-      return sendJson(res, 200, engine.updateScenario(body));
+      engine.updateScenario(body);
+      return sendJson(res, 200, buildFullState());
     }
 
     if (url.pathname === '/api/proposals/generate' && req.method === 'POST') {
-      return sendJson(res, 200, engine.generateProposal());
+      const { proposal } = engine.generateProposal();
+      return sendJson(res, 200, { proposal, state: buildFullState() });
     }
 
     if (url.pathname === '/api/proposals/review' && req.method === 'POST') {
       const body = await readJsonBody(req);
-      return sendJson(res, 200, engine.reviewProposal(body));
+      const { proposal, sorOrder } = engine.reviewProposal(body);
+      return sendJson(res, 200, { proposal, sorOrder, state: buildFullState() });
     }
 
     if (url.pathname === '/api/shadow-settle/run' && req.method === 'POST') {
       const body = await readJsonBody(req);
-      return sendJson(res, 200, engine.runShadowSettlementPreAudit(body));
+      const { batch } = engine.runShadowSettlementPreAudit(body);
+      return sendJson(res, 200, { batch, state: buildFullState() });
     }
 
     if (url.pathname === '/api/assistant/query' && req.method === 'POST') {
       const body = await readJsonBody(req);
       return sendJson(res, 200, engine.queryAssistant(body));
+    }
+
+    // ==================== P2 新增创效接口 ====================
+    if (url.pathname === '/api/p2/retail/simulate' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const simulation = p2Agents.simulateRetail(body);
+      return sendJson(res, 200, { simulation, state: buildFullState() });
+    }
+
+    if (url.pathname === '/api/p2/retail/approve' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const result = p2Agents.approveRetailQuote(body);
+      return sendJson(res, 200, { ...result, state: buildFullState() });
+    }
+
+    if (url.pathname === '/api/p2/portfolio/optimize' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const portfolio = p2Agents.optimizePortfolioForCurrent(body);
+      return sendJson(res, 200, { portfolio, state: buildFullState() });
+    }
+
+    if (url.pathname === '/api/p2/portfolio/execute' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const result = p2Agents.executePortfolioPlan(body);
+      return sendJson(res, 200, { ...result, state: buildFullState() });
     }
 
     let reqPath = url.pathname === '/' ? '/index.html' : url.pathname;

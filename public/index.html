@@ -3,30 +3,32 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>四川华能能源销售 · AI 原生交易平台（第一阶段 P1 原型）</title>
+  <title>四川华能能源销售 · AI 原生交易平台（P1+P2 创效版）</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <div class="brand-badge">P1 · AI-NATIVE</div>
+      <div class="brand-badge">P1+P2 · AI-NATIVE</div>
       <div>
-        <h1>四川华能能源销售 · AI 原生交易与运营平台（第一阶段原型）</h1>
-        <p>多源时空数据底座 · 96点负荷/电价概率预测 · 每日影子日清 · 80%签约红线与人在回路（Human-in-the-Loop）</p>
+        <h1>四川华能能源销售 · AI 原生交易与运营平台（P1+P2 创效版）</h1>
+        <p>P1：96点预测 · 影子日清 · 80%红线签批 ｜ P2：零售套餐智能精算 Agent · 月度/月内仓位运筹助手</p>
       </div>
     </div>
     <div class="layer-pills">
       <span class="pill pill-soe"><i class="dot"></i>SoE 工作台 · 人工签批闭环</span>
-      <span class="pill pill-soi"><i class="dot"></i>SoI 智能中枢 · 确定性求解+AI归因</span>
+      <span class="pill pill-soi"><i class="dot"></i>SoI 智能中枢 · P1+P2 双核求解</span>
       <span class="pill pill-sor"><i class="dot"></i>SoR 集团ERP/交易中心 · 只读镜像</span>
     </div>
   </header>
 
   <nav class="main-nav" id="mainNav">
-    <button class="nav-btn active" data-tab="overview">1. P1 驾驶舱与三层全景</button>
+    <button class="nav-btn active" data-tab="overview">1. 驾驶舱与三层全景</button>
     <button class="nav-btn" data-tab="forecast">2. 96 点负荷与电价预测</button>
     <button class="nav-btn" data-tab="shadow">3. 每日“影子日清”台账</button>
-    <button class="nav-btn" data-tab="redline">4. 80%红线与人工签批台 <span class="badge-count" id="navPropBadge">0</span></button>
+    <button class="nav-btn" data-tab="redline">4. 80%红线与人工签批 <span class="badge-count" id="navPropBadge">0</span></button>
+    <button class="nav-btn nav-p2" data-tab="retail">5. 零售套餐精算 Agent <span class="p2-tag">P2</span></button>
+    <button class="nav-btn nav-p2" data-tab="portfolio">6. 月度/月内仓位运筹 <span class="p2-tag">P2</span></button>
   </nav>
 
   <!-- 全局情景推演控制条 -->
@@ -93,7 +95,7 @@
 
             <div class="arch-layer arch-soi">
               <div class="arch-label">
-                <span class="layer-code">Layer 2 · SoI ★ P1 新建中枢</span>
+                <span class="layer-code">Layer 2 · SoI ★ P1+P2 新建中枢</span>
                 <strong>AI 智能中间件（确定性求解 + LLM 归因）</strong>
                 <small>不让大模型瞎算价格 · 确定性模型托底</small>
               </div>
@@ -330,6 +332,205 @@
             <button type="submit" class="btn-primary">查询复算</button>
           </form>
           <div id="assistantOutput" class="assistant-output"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 5: P2 零售套餐智能精算 Agent -->
+    <section class="tab-panel" id="tab-retail">
+      <div class="metrics-strip" id="retailKpiStrip"></div>
+
+      <div class="split-1-1 mt-16">
+        <div class="card">
+          <div class="card-header">
+            <h2>客户 96 点负荷曲线聚类 &amp; 零售套餐精算器（Agent 1）</h2>
+            <span class="meta-tag">点击客户卡片一键载入精算参数</span>
+          </div>
+          <div class="profile-grid" id="retailProfilesGrid"></div>
+
+          <form id="retailSimForm" class="p2-form mt-16">
+            <div class="form-row-2">
+              <label>
+                <span>目标客户名称</span>
+                <input type="text" id="rtCustomerName" required />
+              </label>
+              <label>
+                <span>负荷曲线聚类画像</span>
+                <select id="rtProfile">
+                  <option value="continuous_heavy">连续重载型（高耗能基荷 · 晚峰16.8%）</option>
+                  <option value="evening_spike">晚峰冲击型（高风险偏差 · 晚峰24.5%）</option>
+                  <option value="double_peak">双峰制造型（工商业典型 · 晚峰20.6%）</option>
+                  <option value="flat_baseload">平稳算力型（优质基荷 · 晚峰16.1%）</option>
+                  <option value="commercial_peak">午晚商业型（峰谷悬殊 · 晚峰22.8%）</option>
+                </select>
+              </label>
+            </div>
+            <div class="form-row-3">
+              <label>
+                <span>年用电规模（MWh）</span>
+                <input type="number" id="rtAnnualMwh" min="10000" step="10000" required />
+              </label>
+              <label>
+                <span>零售浮动价（限价 2–20 元/MWh）</span>
+                <input type="number" id="rtFloatSpread" step="0.1" required />
+              </label>
+              <label>
+                <span>中长期联动比例（%）</span>
+                <input type="number" id="rtLinkedRatio" min="50" max="95" step="5" required />
+              </label>
+            </div>
+            <div class="form-row-3">
+              <label>
+                <span>客户信用评级</span>
+                <select id="rtCreditGrade">
+                  <option value="AAA">AAA（优质免保函）</option>
+                  <option value="AA">AA（5%保函）</option>
+                  <option value="AA-">AA-（5%保函）</option>
+                  <option value="A">A（15%保函）</option>
+                  <option value="BBB">BBB（高风险需强担保）</option>
+                </select>
+              </label>
+              <label>
+                <span>行业分类</span>
+                <input type="text" id="rtIndustry" />
+              </label>
+              <label class="checkbox-label">
+                <span>高耗能属性（中长期无上限）</span>
+                <div style="display:flex;align-items:center;gap:6px;height:32px;">
+                  <input type="checkbox" id="rtHighEnergy" />
+                  <span>启用高耗能无上限专项审查</span>
+                </div>
+              </label>
+            </div>
+            <div class="form-btn-row">
+              <button type="submit" class="btn-primary">运行 4 情景压力精算</button>
+              <button type="button" class="btn-secondary" id="applyRecSpreadBtn">一键采用 AI 推荐下限报价</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>丰/平/枯及极端情景度电毛利分布 &amp; 合同风控审查</h2>
+            <span class="meta-tag" id="retailRiskTag">加载中...</span>
+          </div>
+          <div class="chart-box">
+            <canvas id="retailScenarioChart" height="220"></canvas>
+            <div id="retailTooltip" class="chart-tooltip hidden"></div>
+          </div>
+          <div class="chart-legend">
+            <span class="lg-item"><i class="lg-swatch sw-pos"></i>情景正毛利（元/MWh）</span>
+            <span class="lg-item"><i class="lg-swatch sw-neg"></i>极端情景毛利倒挂（元/MWh）</span>
+            <span class="lg-item"><i class="lg-line ln-amber"></i>曲线与现货基差风险成本</span>
+          </div>
+
+          <div class="sensitivity-box mt-8" id="retailFormulaAudit"></div>
+          <div class="rule-check-list mt-8" id="retailRuleChecks"></div>
+
+          <form id="retailApproveForm" class="review-form mt-8">
+            <label style="grid-column: span 2;">
+              <span>营销/交易合规签批人</span>
+              <input type="text" id="rtApprover" value="大客户总监 · 王工" required />
+            </label>
+            <label style="grid-column: span 2;">
+              <span>合同风控签批意见</span>
+              <input type="text" id="rtComment" value="已核对盈亏平衡点、高耗能条款与履约保函要求，同意报价" />
+            </label>
+            <div class="review-actions">
+              <span style="font-size:11px;color:var(--text-dim);">签批将校验 2–20 元/MWh 监管红线并写入 SoR 营销合同库</span>
+              <button type="submit" class="btn-primary">人工签批并归档正式零售报价单</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="card mt-16">
+        <div class="card-header">
+          <h2>SoR 营销零售报价签批台账（受控写回记录）</h2>
+          <span class="meta-tag">全水期精算可追溯</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>报价单号</th>
+                <th>客户名称 / 行业</th>
+                <th>年电量（MWh）</th>
+                <th>联动 / 浮动价</th>
+                <th>预期度电 / 年化毛利</th>
+                <th>风险灯态</th>
+                <th>签批人 &amp; 状态</th>
+              </tr>
+            </thead>
+            <tbody id="retailQuotesBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 6: P2 月度/月内仓位运筹助手 -->
+    <section class="tab-panel" id="tab-portfolio">
+      <div class="card">
+        <div class="card-header">
+          <h2>月度 × 月内仓位运筹控制盘（均值-方差 / CVaR95 求解器）</h2>
+          <span class="meta-tag" id="pfWaterTag">自动跟随全局水期与情景沙盘</span>
+        </div>
+        <div class="pf-toolbar">
+          <div class="water-btns" id="riskProfileBtns">
+            <button class="seg-btn" data-risk="conservative">保守避险（最低 CVaR95）</button>
+            <button class="seg-btn active" data-risk="balanced">稳健均衡（推荐最优前沿）</button>
+            <button class="seg-btn" data-risk="aggressive">积极套利（保留现货弹性）</button>
+          </div>
+          <label class="slider-item" style="min-width:220px;">
+            <span>手动微调目标签约率：<strong id="pfTargetCovVal">AI 自动最优</strong></span>
+            <input type="range" id="pfTargetCovSlider" min="80" max="96" step="2" value="86" />
+          </label>
+          <button class="chip-btn" id="pfResetOptBtn">恢复 AI 前沿最优点</button>
+        </div>
+        <div class="metrics-strip mt-16" id="pfCompareStrip"></div>
+      </div>
+
+      <div class="split-2-1 mt-16">
+        <div class="card">
+          <div class="card-header">
+            <h2>签约仓位风险–收益有效前沿（74%–96% 含 80% 考核断崖）</h2>
+            <span class="meta-tag">悬停曲线查看各签约率收益与 CVaR95 风险</span>
+          </div>
+          <div class="chart-box">
+            <canvas id="frontierChart" height="300"></canvas>
+            <div id="frontierTooltip" class="chart-tooltip hidden"></div>
+          </div>
+          <div class="chart-legend">
+            <span class="lg-item"><i class="lg-line ln-cyan"></i>预期月度净毛利（万元 · 左轴）</span>
+            <span class="lg-item"><i class="lg-line ln-amber"></i>极端在险损失 CVaR95（万元 · 右轴）</span>
+            <span class="lg-item"><i class="lg-line ln-red-dash"></i>80% 监管考核断崖红线</span>
+            <span class="lg-item"><i class="lg-swatch sw-pos"></i>目标优化仓位点</span>
+          </div>
+          <div class="sensitivity-box mt-8" id="pfExplanation"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>三通道分拆补仓指令 &amp; 人工合规签批</h2>
+            <span class="meta-tag">批量受控写回 SoR</span>
+          </div>
+          <form id="pfExecuteForm">
+            <div id="pfLegsContainer" class="pf-legs"></div>
+            <div class="review-form mt-8" style="grid-template-columns:1fr 1fr;">
+              <label>
+                <span>合规签批人</span>
+                <input type="text" id="pfOperator" value="首席交易员 · 陈工" required />
+              </label>
+              <label>
+                <span>审批意见</span>
+                <input type="text" id="pfComment" value="符合有效前沿最优仓位与水期限价护栏，同意分通道执行" />
+              </label>
+              <div class="review-actions">
+                <span id="pfGuardHint" style="font-size:11px;color:#86efac;">受控写回校验中...</span>
+                <button type="submit" class="btn-primary" id="pfExecuteBtn">人工签批并执行组合补仓</button>
+              </div>
+            </div>
+          </form>
         </div>
       </div>
     </section>
