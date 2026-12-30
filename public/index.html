@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>四川华能能源销售 · AI 原生交易平台（第一阶段 P1 原型）</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">P1 · AI-NATIVE</div>
+      <div>
+        <h1>四川华能能源销售 · AI 原生交易与运营平台（第一阶段原型）</h1>
+        <p>多源时空数据底座 · 96点负荷/电价概率预测 · 每日影子日清 · 80%签约红线与人在回路（Human-in-the-Loop）</p>
+      </div>
+    </div>
+    <div class="layer-pills">
+      <span class="pill pill-soe"><i class="dot"></i>SoE 工作台 · 人工签批闭环</span>
+      <span class="pill pill-soi"><i class="dot"></i>SoI 智能中枢 · 确定性求解+AI归因</span>
+      <span class="pill pill-sor"><i class="dot"></i>SoR 集团ERP/交易中心 · 只读镜像</span>
+    </div>
+  </header>
+
+  <nav class="main-nav" id="mainNav">
+    <button class="nav-btn active" data-tab="overview">1. P1 驾驶舱与三层全景</button>
+    <button class="nav-btn" data-tab="forecast">2. 96 点负荷与电价预测</button>
+    <button class="nav-btn" data-tab="shadow">3. 每日“影子日清”台账</button>
+    <button class="nav-btn" data-tab="redline">4. 80%红线与人工签批台 <span class="badge-count" id="navPropBadge">0</span></button>
+  </nav>
+
+  <!-- 全局情景推演控制条 -->
+  <section class="scenario-bar" id="scenarioBar">
+    <div class="scenario-group">
+      <span class="sc-label">四川水期切换</span>
+      <div class="water-btns" id="waterBtns">
+        <button class="seg-btn active" data-water="dry">枯水期（12月 · 上限415.63）</button>
+        <button class="seg-btn" data-water="flat">平水期（11月 · 上限333.84）</button>
+        <button class="seg-btn" data-water="wet">丰水期（8月 · 上限211.43）</button>
+      </div>
+    </div>
+
+    <div class="scenario-sliders">
+      <label class="slider-item">
+        <span>负荷扰动 <strong id="loadShockVal">0%</strong></span>
+        <input type="range" id="loadShockSlider" min="-15" max="20" step="1" value="0" />
+      </label>
+      <label class="slider-item">
+        <span>流域来水 <strong id="inflowShockVal">0%</strong></span>
+        <input type="range" id="inflowShockSlider" min="-25" max="25" step="1" value="0" />
+      </label>
+      <label class="slider-item">
+        <span>现货波动 <strong id="priceVolVal">0%</strong></span>
+        <input type="range" id="priceVolSlider" min="-15" max="25" step="1" value="0" />
+      </label>
+    </div>
+
+    <div class="scenario-presets">
+      <button class="chip-btn" data-preset="coldWave">压力测试：寒潮负荷+10%</button>
+      <button class="chip-btn" data-preset="wetTight">丰水紧平衡（触发缓解）</button>
+      <button class="chip-btn" data-preset="reset">重置默认</button>
+    </div>
+  </section>
+
+  <main class="container">
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- Tab 1: P1 驾驶舱与三层全景 -->
+    <section class="tab-panel active" id="tab-overview">
+      <div class="kpi-grid" id="kpiGrid"></div>
+
+      <div class="split-2-1 mt-16">
+        <div class="card">
+          <div class="card-header">
+            <h2>SoR / SoI / SoE 三层解耦实时状态（严守集团财务与ERP不动红线）</h2>
+            <span class="meta-tag" id="syncTimeTag">镜像同步中...</span>
+          </div>
+          <div class="arch-stack">
+            <div class="arch-layer arch-soe">
+              <div class="arch-label">
+                <span class="layer-code">Layer 3 · SoE 业务交互层</span>
+                <strong>交易员 &amp; 结算合规协同台</strong>
+                <small>沙盘推演 · 策略审阅 · 人工合规签批</small>
+              </div>
+              <div class="arch-boxes">
+                <div class="mini-box"><strong>96点概率曲线工作台</strong><span>实时查看负荷/电价 P10–P90 区间</span></div>
+                <div class="mini-box"><strong>每日影子日清审计台</strong><span>提前30天暴露偏差与毛利侵蚀</span></div>
+                <div class="mini-box"><strong>红线签批（Human-in-the-Loop）</strong><span id="archPropStat">严禁无审核自动下单</span></div>
+              </div>
+            </div>
+
+            <div class="arch-arrow">▼ 情景指令 / 人工签批回执 · 预测曲线 / 归因建议 / 红线预警 ▲</div>
+
+            <div class="arch-layer arch-soi">
+              <div class="arch-label">
+                <span class="layer-code">Layer 2 · SoI ★ P1 新建中枢</span>
+                <strong>AI 智能中间件（确定性求解 + LLM 归因）</strong>
+                <small>不让大模型瞎算价格 · 确定性模型托底</small>
+              </div>
+              <div class="arch-boxes">
+                <div class="mini-box"><strong>多源时空数据底座</strong><span id="archDataStat">来水/负荷/96点电价/合约台账</span></div>
+                <div class="mini-box"><strong>确定性预测与日清引擎</strong><span id="archCalcStat">MAPE 监控 · 15分钟滚动日清</span></div>
+                <div class="mini-box"><strong>合规护栏与补签求解器</strong><span id="archGuardStat">80%签约 · 20%同控 · 限价熔断</span></div>
+              </div>
+            </div>
+
+            <div class="arch-arrow boundary-line">▼ 人工签批后受控写回（带审批人审计号） · T+5min 只读镜像同步 ▲</div>
+
+            <div class="arch-layer arch-sor">
+              <div class="arch-label">
+                <span class="layer-code">Layer 1 · SoR（保持不动）</span>
+                <strong>华能集团 ERP/财务 + 四川电力交易中心</strong>
+                <small>唯一事实来源 · 最终月结凭证 · 监管底账</small>
+              </div>
+              <div class="arch-boxes">
+                <div class="mini-box"><strong>四川交易中心月度合约底账</strong><span id="archSorContractStat">只读镜像同步中</span></div>
+                <div class="mini-box"><strong>集团财务共享中心 FSSC</strong><span id="archSorFinanceStat">月结已关账至 2026-11</span></div>
+                <div class="mini-box"><strong>同实控人20%总量红线台账</strong><span id="archSorShareStat">全集团在川汇总监控</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sub-block mt-16">
+            <div class="sub-header">
+              <h3>当前水期 SoR 权威合约台账（只读镜像 + 受控补签写入）</h3>
+              <span class="meta-tag" id="contractSummaryTag">加载中...</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>合约编号</th>
+                    <th>交易品种与说明</th>
+                    <th>签约电量（MWh）</th>
+                    <th>合约均价（元/MWh）</th>
+                    <th>来源通道 / 审批留痕</th>
+                    <th>时间</th>
+                  </tr>
+                </thead>
+                <tbody id="contractsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>三层全链路审计追踪（Trace）</h2>
+            <span class="meta-tag">每次推演与签批可追溯</span>
+          </div>
+          <div class="trace-list" id="traceList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 2: 96点负荷与电价预测 -->
+    <section class="tab-panel" id="tab-forecast">
+      <div class="metrics-strip" id="forecastStrip"></div>
+
+      <div class="split-1-1 mt-16">
+        <div class="card">
+          <div class="card-header">
+            <h2>96 点（15分钟）代理负荷预测 vs 实测 &amp; 华能电源群参考出力</h2>
+            <span class="meta-tag" id="loadChartMeta">悬停曲线查看15分钟明细</span>
+          </div>
+          <div class="chart-box">
+            <canvas id="loadChart" height="290"></canvas>
+            <div id="loadTooltip" class="chart-tooltip hidden"></div>
+          </div>
+          <div class="chart-legend">
+            <span class="lg-item"><i class="lg-swatch sw-band-blue"></i>P10–P90 置信带</span>
+            <span class="lg-item"><i class="lg-line ln-cyan"></i>AI 预测负荷 P50（MW）</span>
+            <span class="lg-item"><i class="lg-line ln-white"></i>实测负荷（截至15:00）</span>
+            <span class="lg-item"><i class="lg-line ln-amber"></i>合约分解基准（MW）</span>
+            <span class="lg-item"><i class="lg-line ln-green-dash"></i>华能在川电源群参考出力</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>96 点统一结算点现货电价预测（含水期限价与零售均价对照）</h2>
+            <span class="meta-tag" id="priceChartMeta">限价 0–800 元/MWh</span>
+          </div>
+          <div class="chart-box">
+            <canvas id="priceChart" height="290"></canvas>
+            <div id="priceTooltip" class="chart-tooltip hidden"></div>
+          </div>
+          <div class="chart-legend">
+            <span class="lg-item"><i class="lg-swatch sw-band-amber"></i>现货电价 P10–P90</span>
+            <span class="lg-item"><i class="lg-line ln-amber"></i>现货预测 P50（元/MWh）</span>
+            <span class="lg-item"><i class="lg-line ln-white"></i>实测出清价（截至15:00）</span>
+            <span class="lg-item"><i class="lg-line ln-purple"></i>零售24时段均价</span>
+            <span class="lg-item"><i class="lg-line ln-red-dash"></i>当前水期中长期限价</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mt-16">
+        <div class="card-header">
+          <h2>重点代理用户 96 点偏差与毛利贡献榜（含高耗能与 220kV 母线归属）</h2>
+          <span class="meta-tag">按母线归属预留 P3 虚拟电厂聚合底座</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>客户名称 / 行业</th>
+                <th>220kV 归属母线</th>
+                <th>零售套餐与浮动价</th>
+                <th>今日预测电量（MWh）</th>
+                <th>分解合约（MWh）</th>
+                <th>现货偏差（MWh / %）</th>
+                <th>今日影子毛利 / 度电毛利</th>
+              </tr>
+            </thead>
+            <tbody id="customersTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 3: 每日“影子日清”台账 -->
+    <section class="tab-panel" id="tab-shadow">
+      <div class="compare-banner">
+        <div class="compare-card lag">
+          <span class="tag-pill">SoR 集团财务正式账（滞后 30 天）</span>
+          <h3 id="sorClosedTitle">最近已关账月：2026-11</h3>
+          <p id="sorClosedDetail">月结后才暴露偏差考核与毛利侵蚀，无法在月内连续开市窗口纠偏。</p>
+        </div>
+        <div class="compare-arrow">VS</div>
+        <div class="compare-card realtime">
+          <span class="tag-pill good">SoI 每日影子日清（实时滚动至 15:00）</span>
+          <h3 id="shadowHeadline">今日净毛利加载中...</h3>
+          <p id="shadowSubline">逐15分钟复算合约、现货偏差与80%考核准备金，提前暴露风险并预审财务凭证。</p>
+          <button class="btn-primary mt-8" id="runShadowBtn">重跑今日影子日清并归档集团财务预审</button>
+        </div>
+      </div>
+
+      <div class="split-2-1 mt-16">
+        <div class="card">
+          <div class="card-header">
+            <h2>今日 24 时段购售净毛利与现货电价联动分解</h2>
+            <span class="meta-tag">定位晚高峰毛利侵蚀时段</span>
+          </div>
+          <div class="chart-box">
+            <canvas id="hourlyMarginChart" height="270"></canvas>
+            <div id="hourlyTooltip" class="chart-tooltip hidden"></div>
+          </div>
+          <div class="chart-legend">
+            <span class="lg-item"><i class="lg-swatch sw-pos"></i>时段正毛利（元）</span>
+            <span class="lg-item"><i class="lg-swatch sw-neg"></i>时段负毛利/侵蚀（元）</span>
+            <span class="lg-item"><i class="lg-line ln-amber"></i>时段均价（元/MWh）</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>今日影子日清四段复算账单</h2>
+            <span class="meta-tag">每笔可复算</span>
+          </div>
+          <div id="auditStepsBox" class="audit-steps"></div>
+          <div id="sensitivityBox" class="sensitivity-box"></div>
+        </div>
+      </div>
+
+      <div class="split-2-1 mt-16">
+        <div class="card">
+          <div class="card-header">
+            <h2>近 7 日影子日清滚动台账</h2>
+            <span class="meta-tag">日清月结口径</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>结算日</th>
+                  <th>用电量(MWh)</th>
+                  <th>合约量(MWh)</th>
+                  <th>净偏差(MWh)</th>
+                  <th>零售收入</th>
+                  <th>购电总成本</th>
+                  <th>考核日均准备金</th>
+                  <th>日净毛利（度电）</th>
+                </tr>
+              </thead>
+              <tbody id="history7dBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>集团财务共享预审归档队列</h2>
+            <span class="meta-tag">零退单前置校验</span>
+          </div>
+          <div id="preAuditList" class="pre-audit-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 4: 80%签约红线与人工签批台 -->
+    <section class="tab-panel" id="tab-redline">
+      <div class="guardrail-grid" id="guardrailGrid"></div>
+
+      <div class="split-2-1 mt-16">
+        <div class="card">
+          <div class="card-header">
+            <h2>确定性补签策略草案 &amp; 人工签批台（Human-in-the-Loop）</h2>
+            <div class="header-actions">
+              <span class="meta-tag">AI 求解建议 · 严禁自动下单 · 人工签字受控写回</span>
+              <button class="btn-secondary" id="genProposalBtn">按当前情景重算补签草案</button>
+            </div>
+          </div>
+          <div id="proposalsList" class="proposals-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>AI 规则与归因助手（基于实时台账复算）</h2>
+            <span class="meta-tag">确定性算式 · 拒绝幻觉</span>
+          </div>
+          <div class="quick-asks" id="quickAsks">
+            <button class="chip-btn" data-q="复算当前80%签约红线和考核罚金">复算80%红线与罚金</button>
+            <button class="chip-btn" data-q="归因今日影子日清毛利波动原因">归因今日日清毛利</button>
+            <button class="chip-btn" data-q="解释当前水期限价与市场力缓解机制">水期限价与市场力缓解</button>
+            <button class="chip-btn" data-q="总结当前第一阶段运行态势">当前态势摘要</button>
+          </div>
+          <form id="assistantForm" class="assistant-form">
+            <input type="text" id="assistantInput" placeholder="输入问题，如：为什么今日毛利下降？考核罚金怎么算？" />
+            <button type="submit" class="btn-primary">查询复算</button>
+          </form>
+          <div id="assistantOutput" class="assistant-output"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
