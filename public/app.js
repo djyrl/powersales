@@ -134,6 +134,10 @@ function renderAll(state) {
     renderRetailTab(state);
     renderPortfolioTab(state);
   }
+  if (state.p3) {
+    renderVppEssTab(state);
+    renderGreenSynergyTab(state);
+  }
   requestAnimationFrame(() => renderCharts(state));
 }
 
@@ -594,6 +598,11 @@ function renderCharts(state) {
   if (state.p2) {
     drawRetailScenarioChart(state);
     drawFrontierChart(state);
+  }
+  if (state.p3) {
+    drawVppBusChart(state);
+    drawStorageChart(state);
+    drawGreenDirectChart(state);
   }
 }
 
@@ -1330,11 +1339,624 @@ function attachChartHover(canvas, tooltipId, items, pad, plotW, htmlFn) {
   canvas.onmouseleave = () => tip.classList.add('hidden');
 }
 
+// ==================== P3：母线级 VPP + 独立储能 + 绿电直连渲染与图表 ====================
+
+function renderVppEssTab(state) {
+  const { vpp, storage } = state.p3;
+  const vs = vpp.summary;
+  const es = storage.summary;
+  const st = storage.activeStation;
+
+  document.getElementById('p3VppEssStrip').innerHTML = `
+    <div class="strip-item">
+      <span>6 座 220kV 母线聚合削峰</span>
+      <strong style="color:var(--cyan);">${vs.totalDeclaredMw} / ${vs.totalRegisteredMw} MW</strong>
+    </div>
+    <div class="strip-item">
+      <span>VPP 日净增收（扣客户分润后）</span>
+      <strong class="num-pos">${fmtYuan(vs.totalNetProfitYuan)} <small style="font-size:11px;color:var(--text-dim);">(${vs.annualizedWan}万/年)</small></strong>
+    </div>
+    <div class="strip-item">
+      <span>独立储能日净收益（含零售对冲）</span>
+      <strong class="${es.netProfitYuan >= 0 ? 'num-pos' : 'num-neg'}">${fmtYuan(es.netProfitYuan)} <small style="font-size:11px;color:var(--text-dim);">(${es.annualizedWan}万/年)</small></strong>
+    </div>
+    <div class="strip-item">
+      <span>储能等效日循环 / SOC 护栏</span>
+      <strong>${es.dailyCycles} / ${st.maxDailyCycles} 次 · [${st.socMinPct}%–${st.socMaxPct}%]</strong>
+    </div>
+  `;
+
+  document.getElementById('vppWaterTag').textContent = `${state.waterRule.name} · 触发价 ¥${vpp.activeTriggerPrice}/MWh（自动基准 ¥${vpp.autoTriggerPrice}）`;
+  const trigInput = document.getElementById('vppTriggerInput');
+  if (document.activeElement !== trigInput) {
+    trigInput.value = vpp.config.triggerPriceYuan ?? '';
+    trigInput.placeholder = `自动 ${vpp.autoTriggerPrice}`;
+  }
+  document.getElementById('vppShareSlider').value = vpp.config.customerSharePct;
+  document.getElementById('vppShareVal').textContent = `${vpp.config.customerSharePct}%`;
+  document.getElementById('vppValleyFillChk').checked = vpp.config.enableValleyFill;
+
+  document.getElementById('vppBusFilterBtns').innerHTML = [
+    `<button class="seg-btn ${vpp.config.selectedBusCode === 'ALL' ? 'active' : ''}" data-bus="ALL">全部 6 座母线</button>`,
+    ...vpp.buses.map(
+      (b) =>
+        `<button class="seg-btn ${vpp.config.selectedBusCode === b.busCode ? 'active' : ''}" data-bus="${b.busCode}">${b.busName.replace('220kV', '')}</button>`
+    ),
+  ].join('');
+
+  document.getElementById('vppBusBidList').innerHTML = vpp.buses
+    .map(
+      (b) => `
+      <div class="vpp-bus-row" data-bus-code="${b.busCode}" data-response-mwh="${b.responseMwh}" data-net-profit="${b.netProfitYuan}">
+        <div class="vpp-bus-top">
+          <strong>${b.busName} · ${b.customerName}</strong>
+          <span class="status-badge green">履约 ${b.complianceRatePct}%</span>
+        </div>
+        <div style="color:var(--text-dim);margin-bottom:5px;">${b.resourceMix}｜节点溢价 +¥${b.nodalPremiumYuanPerMwh}</div>
+        <div class="vpp-bus-inputs">
+          <label>
+            <span>申报削峰(≤${b.maxRegulatedMw}MW)</span>
+            <input type="number" class="vpp-mw-input" step="0.5" min="0" value="${b.declaredMw}" />
+          </label>
+          <label>
+            <span>申报价格(0–800元)</span>
+            <input type="number" class="vpp-px-input" step="1" value="${b.bidPriceYuanPerMwh}" />
+          </label>
+          <div style="text-align:right;">
+            <span style="color:var(--text-dim);font-size:10px;">预计华能净收益</span><br/>
+            <strong class="num-pos">${fmtYuan(b.netProfitYuan)}</strong>
+          </div>
+        </div>
+      </div>
+    `
+    )
+    .join('');
+
+  document.getElementById('vppFormulaAudit').textContent = `母线级 VPP 复算：${vpp.formulaAudit}`;
+
+  // 独立储能控制区
+  document.getElementById('essStationMeta').textContent = `${st.bus220kv} · ${st.status} · 往返效率 ${Math.round(st.roundTripEff * 100)}%`;
+  document.getElementById('essStationBtns').innerHTML = storage.stations
+    .map(
+      (s) =>
+        `<button class="seg-btn ${s.stationId === st.stationId ? 'active' : ''}" data-station="${s.stationId}">${s.bus220kv.replace('220kV', '')} ${s.ratedPowerMw}MW/${s.capacityMwh}MWh</button>`
+    )
+    .join('');
+
+  document.querySelectorAll('#essModeBtns .seg-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.mode === storage.config.mode);
+  });
+  document.getElementById('essSpreadSlider').value = storage.config.minSpreadYuan;
+  document.getElementById('essSpreadVal').textContent = `${storage.config.minSpreadYuan} 元`;
+
+  document.getElementById('storageBreakdownBox').innerHTML = `
+    <div class="audit-step">
+      <div class="step-head"><span>1. 谷段充电购电成本</span><strong>${es.chargeMwh} MWh · 均价 ¥${es.avgChargePrice}</strong></div>
+      <div class="step-formula">避开高价尖峰，锁定全天低谷与午间光伏下探时段充电</div>
+    </div>
+    <div class="audit-step">
+      <div class="step-head"><span>2. 峰段放电价差毛利</span><strong class="num-pos">${fmtYuan(es.grossArbitrageYuan)}</strong></div>
+      <div class="step-formula">放电 ${es.dischargeMwh} MWh（均价 ¥${es.avgDischargePrice}），等效峰谷价差 ¥${es.effectiveSpreadYuan}/MWh</div>
+    </div>
+    <div class="audit-step">
+      <div class="step-head"><span>3. 电芯循环折旧成本</span><strong class="num-neg">-${fmtYuan(es.degradationCostYuan)}</strong></div>
+      <div class="step-formula">${es.dischargeMwh} MWh × 折旧成本 ¥${st.degradationYuanPerMwh}/MWh（等效循环 ${es.dailyCycles} 次）</div>
+    </div>
+    <div class="audit-step">
+      <div class="step-head"><span>4. 售电侧晚峰偏差对冲价值</span><strong class="num-pos">+${fmtYuan(es.retailHedgeSavingYuan)}</strong></div>
+      <div class="step-formula">协同对冲 P1 零售晚峰现货缺口，合计日净创效 <strong>${fmtYuan(es.netProfitYuan)}</strong></div>
+    </div>
+  `;
+  document.getElementById('storageFormulaAudit').textContent = `独立储能复算：${storage.formulaAudit}`;
+
+  // 台账渲染
+  document.getElementById('vppSubmissionsBody').innerHTML = vpp.submissions
+    .map(
+      (r) => `
+      <tr>
+        <td><strong>${r.bidNo}</strong></td>
+        <td>${r.busCount} 座母线 / <strong>${r.totalShaveMw} MW</strong></td>
+        <td>${r.totalResponseMwh} MWh</td>
+        <td class="num-pos">${fmtYuan(r.estNetProfitYuan)}</td>
+        <td>${r.operator}<br/><small style="color:var(--text-dim);">${r.signedAt}</small></td>
+      </tr>
+    `
+    )
+    .join('');
+
+  document.getElementById('essSchedulesBody').innerHTML = storage.schedules
+    .map(
+      (r) => `
+      <tr>
+        <td><strong>${r.scheduleNo}</strong></td>
+        <td>${r.stationName.replace('独立储能电站', '')}<br/><small style="color:var(--cyan);">${r.mode}</small></td>
+        <td>充 ${r.chargeMwh} / 放 ${r.dischargeMwh}<br/><small style="color:var(--text-dim);">${r.dailyCycles} 循环</small></td>
+        <td class="${r.estNetProfitYuan >= 0 ? 'num-pos' : 'num-neg'}">${fmtYuan(r.estNetProfitYuan)}</td>
+        <td>${r.operator}<br/><small style="color:var(--text-dim);">${r.signedAt}</small></td>
+      </tr>
+    `
+    )
+    .join('');
+}
+
+function drawVppBusChart(state) {
+  const canvas = document.getElementById('vppBusChart');
+  const env = prepCanvas(canvas);
+  if (!env) return;
+  const { ctx, w, h } = env;
+  const pad = { top: 24, right: 50, bottom: 26, left: 50 };
+  const hours = state.p3.vpp.hourly24;
+
+  const maxPos = Math.max(20, ...hours.map((x) => x.shaveMw)) * 1.18;
+  const maxNeg = Math.max(15, ...hours.map((x) => x.fillMw)) * 1.25;
+  const yMin = -Math.ceil(maxNeg / 10) * 10;
+  const yMax = Math.ceil(maxPos / 10) * 10;
+
+  drawGrid(ctx, pad, w, h, yMin, yMax, 4, '响应(MW)');
+  const plotW = w - pad.left - pad.right;
+  const plotH = h - pad.top - pad.bottom;
+  const yOf = (v) => pad.top + ((yMax - v) / (yMax - yMin)) * plotH;
+  const zeroY = yOf(0);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath();
+  ctx.moveTo(pad.left, zeroY);
+  ctx.lineTo(w - pad.right, zeroY);
+  ctx.stroke();
+
+  const step = plotW / 24;
+  const barW = Math.max(6, step * 0.6);
+
+  hours.forEach((hr, i) => {
+    const cx = pad.left + step * (i + 0.5);
+    if (hr.shaveMw > 0) {
+      const yTop = yOf(hr.shaveMw);
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.8)';
+      ctx.fillRect(cx - barW / 2, yTop, barW, Math.max(2, zeroY - yTop));
+    }
+    if (hr.fillMw > 0) {
+      const yBot = yOf(-hr.fillMw);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.8)';
+      ctx.fillRect(cx - barW / 2, zeroY, barW, Math.max(2, yBot - zeroY));
+    }
+    if (i % 3 === 0) {
+      ctx.fillStyle = '#8fb3d4';
+      ctx.textAlign = 'center';
+      ctx.font = '11px sans-serif';
+      ctx.fillText(`${String(hr.hour).padStart(2, '0')}h`, cx, h - 7);
+    }
+  });
+
+  // 右轴现货电价折线
+  const pMax = Math.max(500, ...hours.map((x) => x.spotPrice)) * 1.1;
+  const pyOf = (p) => pad.top + ((pMax - p) / pMax) * plotH;
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  hours.forEach((hr, i) => {
+    const cx = pad.left + step * (i + 0.5);
+    if (i === 0) ctx.moveTo(cx, pyOf(hr.spotPrice));
+    else ctx.lineTo(cx, pyOf(hr.spotPrice));
+  });
+  ctx.stroke();
+
+  ctx.fillStyle = '#f59e0b';
+  ctx.textAlign = 'left';
+  ctx.font = '11px sans-serif';
+  ctx.fillText('电价', w - pad.right + 4, pad.top - 8);
+  ctx.fillText(`${Math.round(pMax)}`, w - pad.right + 4, pad.top + 6);
+  ctx.fillText('0', w - pad.right + 4, h - pad.bottom);
+
+  attachChartHover(canvas, 'vppTooltip', hours, pad, plotW, (hr) => `
+    <strong>${hr.label} 母线 VPP 响应</strong><br/>
+    削峰响应：<strong style="color:#86efac;">+${hr.shaveMw} MW</strong>｜填谷 <strong style="color:#7dd3fc;">-${hr.fillMw} MW</strong><br/>
+    现货电价：¥${hr.spotPrice}/MWh
+  `);
+}
+
+function drawStorageChart(state) {
+  const canvas = document.getElementById('storageChart');
+  const env = prepCanvas(canvas);
+  if (!env) return;
+  const { ctx, w, h } = env;
+  const pad = { top: 24, right: 50, bottom: 26, left: 50 };
+  const ess = state.p3.storage;
+  const hours = ess.hourly24;
+  const maxP = Math.ceil((ess.activeStation.ratedPowerMw * 1.1) / 10) * 10;
+
+  drawGrid(ctx, pad, w, h, -maxP, maxP, 4, '功率(MW)');
+  const plotW = w - pad.left - pad.right;
+  const plotH = h - pad.top - pad.bottom;
+  const yOfP = (v) => pad.top + ((maxP - v) / (2 * maxP)) * plotH;
+  const yOfSoc = (soc) => pad.top + ((100 - soc) / 100) * plotH;
+  const zeroY = yOfP(0);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath();
+  ctx.moveTo(pad.left, zeroY);
+  ctx.lineTo(w - pad.right, zeroY);
+  ctx.stroke();
+
+  // SOC 10% / 90% 安全红线
+  ctx.save();
+  ctx.strokeStyle = 'rgba(244, 63, 94, 0.7)';
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([4, 4]);
+  [ess.activeStation.socMaxPct, ess.activeStation.socMinPct].forEach((lim) => {
+    const yl = yOfSoc(lim);
+    ctx.beginPath();
+    ctx.moveTo(pad.left, yl);
+    ctx.lineTo(w - pad.right, yl);
+    ctx.stroke();
+  });
+  ctx.restore();
+
+  const step = plotW / 24;
+  const barW = Math.max(6, step * 0.58);
+
+  hours.forEach((hr, i) => {
+    const cx = pad.left + step * (i + 0.5);
+    if (hr.powerMw !== 0) {
+      const yVal = yOfP(hr.powerMw);
+      ctx.fillStyle = hr.powerMw > 0 ? 'rgba(34, 197, 94, 0.78)' : 'rgba(56, 189, 248, 0.78)';
+      ctx.fillRect(cx - barW / 2, Math.min(yVal, zeroY), barW, Math.max(2, Math.abs(yVal - zeroY)));
+    }
+    if (i % 3 === 0) {
+      ctx.fillStyle = '#8fb3d4';
+      ctx.textAlign = 'center';
+      ctx.font = '11px sans-serif';
+      ctx.fillText(`${String(hr.hour).padStart(2, '0')}h`, cx, h - 7);
+    }
+  });
+
+  // 右轴 SOC 曲线
+  ctx.strokeStyle = '#22d3ee';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  hours.forEach((hr, i) => {
+    const cx = pad.left + step * (i + 0.5);
+    if (i === 0) ctx.moveTo(cx, yOfSoc(hr.socPct));
+    else ctx.lineTo(cx, yOfSoc(hr.socPct));
+  });
+  ctx.stroke();
+
+  ctx.fillStyle = '#22d3ee';
+  ctx.textAlign = 'left';
+  ctx.font = '11px sans-serif';
+  ctx.fillText('SOC%', w - pad.right + 4, pad.top - 8);
+  ctx.fillText('90%', w - pad.right + 4, yOfSoc(90) + 4);
+  ctx.fillText('10%', w - pad.right + 4, yOfSoc(10) + 4);
+
+  attachChartHover(canvas, 'storageTooltip', hours, pad, plotW, (hr) => `
+    <strong>${hr.label} 储能调度</strong><br/>
+    功率：<strong>${hr.powerMw > 0 ? `放电 +${hr.powerMw} MW` : hr.powerMw < 0 ? `充电 ${hr.powerMw} MW` : '待机 0 MW'}</strong><br/>
+    SOC：<strong>${hr.socPct}%</strong>｜现货价 ¥${hr.spotPrice}/MWh<br/>
+    时段现金流：${fmtYuan(hr.cashflowYuan)}
+  `);
+}
+
+function renderGreenSynergyTab(state) {
+  const { synergyOverview: ov, greenDirect: gd } = state.p3;
+  const gs = gd.summary;
+  const asset = gd.activeAsset;
+
+  document.getElementById('synergyLoopGrid').innerHTML = ov.loopNodes
+    .map(
+      (n) => `
+      <div class="synergy-node">
+        <div class="sn-stage">${n.stage}</div>
+        <div class="sn-metric">${n.metric}</div>
+        <div class="sn-desc">${n.desc}</div>
+      </div>
+    `
+    )
+    .join('');
+
+  document.getElementById('synergyOverviewStrip').innerHTML = `
+    <div class="strip-item">
+      <span>P3 发-售-储-荷日综合新增创效</span>
+      <strong class="num-pos">${fmtYuan(ov.dailyTotalSynergyYuan)}</strong>
+    </div>
+    <div class="strip-item">
+      <span>P3 年化增量创效潜力</span>
+      <strong style="color:var(--cyan);">${fmtNum(ov.annualizedTotalWan, 1)} 万元/年</strong>
+    </div>
+    <div class="strip-item">
+      <span>可调柔性资源总容量（VPP + 储能）</span>
+      <strong>${ov.flexibleResourceMw} MW</strong>
+    </div>
+    <div class="strip-item">
+      <span>直连绿电日减排 CO₂</span>
+      <strong class="num-pos">${ov.dailyCo2ReducedTon} tCO₂/日</strong>
+    </div>
+  `;
+
+  document.getElementById('greenAssetMeta').textContent = `${asset.sources} ｜ 专线容量上限 ${asset.lineCapMw} MW ｜ 协同 ${gd.linkedStorageName.replace('独立储能电站', '')}`;
+  document.getElementById('greenAssetBtns').innerHTML = gd.assets
+    .map(
+      (a) =>
+        `<button class="seg-btn ${a.assetId === asset.assetId ? 'active' : ''}" data-asset="${a.assetId}">${a.customerName.slice(0, 8)} (${a.bus220kv.replace('220kV', '')})</button>`
+    )
+    .join('');
+
+  document.getElementById('greenRatioSlider').value = gd.config.targetGreenRatioPct;
+  document.getElementById('greenRatioVal').textContent = `${gd.config.targetGreenRatioPct}%`;
+  document.getElementById('greenFirmingChk').checked = gd.config.withStorageFirming;
+
+  document.getElementById('greenValueBox').innerHTML = `
+    <div class="audit-step">
+      <div class="step-head"><span>1. 绿电时空匹配率（储能协同前后）</span><strong class="num-pos">${gs.rawMatchRatePct}% → ${gs.matchRatePct}% (+${gs.matchLiftPct}pt)</strong></div>
+      <div class="step-formula">直连绿电 ${gs.directGreenMwh} / 目标 ${gs.totalTargetGreenMwh} MWh；储能吸收午间余电 ${gs.storageAbsorbMwh} MWh、晚峰释放 ${gs.storageReleaseMwh} MWh</div>
+    </div>
+    <div class="audit-step">
+      <div class="step-head"><span>2. 减少弃水弃光 &amp; 核发绿证（GEC）</span><strong style="color:var(--cyan);">${gs.curtailedSavedMwh} MWh · ${gs.gecCount} 张绿证</strong></div>
+      <div class="step-formula">对应碳减排 ${gs.co2ReducedTon} tCO₂，支撑大客户出口绿电碳足迹溯源</div>
+    </div>
+    <div class="audit-step">
+      <div class="step-head"><span>3. 绿电溢价 + 绿证综合收益</span><strong class="num-pos">${fmtYuan(gs.greenPremiumRevYuan + gs.gecRevYuan)}</strong></div>
+      <div class="step-formula">绿电溢价 ¥${gs.greenPremiumRevYuan.toLocaleString()}（均价 ¥${gs.greenContractPrice}）+ 绿证收益 ¥${gs.gecRevYuan.toLocaleString()}</div>
+    </div>
+    <div class="audit-step">
+      <div class="step-head"><span>4. 扣储能平抑成本后日净创效</span><strong class="num-pos">${fmtYuan(gs.netValueYuan)}（${gs.annualizedWan}万/年）</strong></div>
+      <div class="step-formula">扣除储能绿电平抑折旧成本 ¥${gs.firmingCostYuan.toLocaleString()}</div>
+    </div>
+  `;
+  document.getElementById('greenFormulaAudit').textContent = `绿电直连复算：${gd.formulaAudit}`;
+
+  document.getElementById('greenBidsBody').innerHTML = gd.bids
+    .map(
+      (b) => `
+      <tr>
+        <td><strong>${b.bidNo}</strong></td>
+        <td><strong>${b.customerName}</strong><br/><small style="color:var(--text-dim);">${b.bus220kv}</small></td>
+        <td>目标 ${b.targetGreenRatioPct}%<br/><small style="color:var(--cyan);">匹配率 ${b.matchRatePct}%</small></td>
+        <td>${b.directGreenMwh} MWh<br/><small style="color:#86efac;">${b.gecCount} 张 GEC</small></td>
+        <td class="num-pos">${fmtYuan(b.estNetValueYuan)}</td>
+        <td>${b.operator}<br/><small style="color:var(--text-dim);">${b.status}（${b.signedAt}）</small></td>
+      </tr>
+    `
+    )
+    .join('');
+}
+
+function drawGreenDirectChart(state) {
+  const canvas = document.getElementById('greenDirectChart');
+  const env = prepCanvas(canvas);
+  if (!env) return;
+  const { ctx, w, h } = env;
+  const pad = { top: 24, right: 24, bottom: 26, left: 50 };
+  const hours = state.p3.greenDirect.hourly24;
+  const yMax = Math.ceil((Math.max(...hours.map((x) => Math.max(x.totalGenMw, x.loadMw, x.declaredDirectMw))) * 1.15) / 20) * 20;
+
+  drawGrid(ctx, pad, w, h, 0, yMax, 4, '功率(MW)');
+  const plotW = w - pad.left - pad.right;
+  const plotH = h - pad.top - pad.bottom;
+  const xOf = (i) => pad.left + (i / 23) * plotW;
+  const yOf = (v) => pad.top + ((yMax - v) / yMax) * plotH;
+
+  const drawStackedArea = (topFn, botFn, fill) => {
+    ctx.beginPath();
+    hours.forEach((hr, i) => (i === 0 ? ctx.moveTo(xOf(i), yOf(topFn(hr))) : ctx.lineTo(xOf(i), yOf(topFn(hr)))));
+    for (let i = hours.length - 1; i >= 0; i -= 1) {
+      ctx.lineTo(xOf(i), yOf(botFn(hours[i])));
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+  };
+
+  // 水电 + 风电 + 光伏 堆叠面积图
+  drawStackedArea((hr) => hr.hydroMw, () => 0, 'rgba(14, 165, 233, 0.36)');
+  drawStackedArea((hr) => hr.hydroMw + hr.windMw, (hr) => hr.hydroMw, 'rgba(52, 211, 153, 0.34)');
+  drawStackedArea((hr) => hr.totalGenMw, (hr) => hr.hydroMw + hr.windMw, 'rgba(250, 204, 21, 0.38)');
+
+  // X 轴标签
+  ctx.fillStyle = '#8fb3d4';
+  ctx.textAlign = 'center';
+  ctx.font = '11px sans-serif';
+  hours.forEach((hr, i) => {
+    if (i % 3 === 0) ctx.fillText(`${String(hr.hour).padStart(2, '0')}h`, xOf(i), h - 7);
+  });
+
+  // 客户目标绿电负荷线（青色）
+  ctx.strokeStyle = '#22d3ee';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  hours.forEach((hr, i) => (i === 0 ? ctx.moveTo(xOf(i), yOf(hr.targetGreenMw)) : ctx.lineTo(xOf(i), yOf(hr.targetGreenMw))));
+  ctx.stroke();
+
+  // 储能平抑后最终申报直连绿电曲线（琥珀色实线）
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  hours.forEach((hr, i) => (i === 0 ? ctx.moveTo(xOf(i), yOf(hr.declaredDirectMw)) : ctx.lineTo(xOf(i), yOf(hr.declaredDirectMw))));
+  ctx.stroke();
+
+  attachChartHover(canvas, 'greenTooltip', hours, pad, plotW, (hr) => `
+    <strong>${hr.label} 绿电直连匹配</strong><br/>
+    水电 ${hr.hydroMw} + 风电 ${hr.windMw} + 光伏 ${hr.solarMw} = <strong>${hr.totalGenMw} MW</strong><br/>
+    目标绿电负荷：${hr.targetGreenMw} MW｜申报直连：<strong style="color:#fbbf24;">${hr.declaredDirectMw} MW</strong><br/>
+    储能协同：${hr.storageAbsorbMw > 0 ? `吸纳余电 ${hr.storageAbsorbMw} MW` : hr.storageReleaseMw > 0 ? `释放补缺 ${hr.storageReleaseMw} MW` : '平衡'}
+  `);
+}
+
+function setupP3Actions() {
+  // VPP 母线过滤切换
+  document.getElementById('vppBusFilterBtns').addEventListener('click', async (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    try {
+      const res = await api('/api/p3/vpp/optimize', 'POST', { selectedBusCode: btn.dataset.bus });
+      appState = res.state;
+      renderAll(appState);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // VPP 触发价/分润/填谷参数重算
+  const vppShare = document.getElementById('vppShareSlider');
+  vppShare.addEventListener('input', () => {
+    document.getElementById('vppShareVal').textContent = `${vppShare.value}%`;
+  });
+
+  const recalcVpp = async () => {
+    const rawTrig = document.getElementById('vppTriggerInput').value.trim();
+    try {
+      const res = await api('/api/p3/vpp/optimize', 'POST', {
+        triggerPriceYuan: rawTrig === '' ? null : Number(rawTrig),
+        customerSharePct: Number(vppShare.value),
+        enableValleyFill: document.getElementById('vppValleyFillChk').checked,
+      });
+      appState = res.state;
+      renderAll(appState);
+      showToast('已按 220kV 母线重新求解 VPP 削峰填谷策略');
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  };
+  document.getElementById('vppRecalcBtn').addEventListener('click', recalcVpp);
+  vppShare.addEventListener('change', recalcVpp);
+  document.getElementById('vppValleyFillChk').addEventListener('change', recalcVpp);
+
+  // VPP 按母线拆分签批写回
+  document.getElementById('vppSubmitForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const busBids = Array.from(document.querySelectorAll('#vppBusBidList .vpp-bus-row')).map((row) => ({
+      busCode: row.dataset.busCode,
+      declaredMw: Number(row.querySelector('.vpp-mw-input').value),
+      bidPriceYuanPerMwh: Number(row.querySelector('.vpp-px-input').value),
+      responseMwh: Number(row.dataset.responseMwh),
+      netProfitYuan: Number(row.dataset.netProfit),
+    }));
+    try {
+      const res = await api('/api/p3/vpp/submit', 'POST', {
+        busBids,
+        operator: document.getElementById('vppOperator').value,
+        comment: document.getElementById('vppComment').value,
+      });
+      appState = res.state;
+      renderAll(appState);
+      showToast(`母线级 VPP 签批报送成功：${res.receipt.bidNo}（${res.receipt.busCount}座母线 · ${res.receipt.totalShaveMw} MW）`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // 独立储能电站 / 模式 / 价差阈值
+  document.getElementById('essStationBtns').addEventListener('click', async (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    try {
+      const res = await api('/api/p3/storage/optimize', 'POST', { stationId: btn.dataset.station });
+      appState = res.state;
+      renderAll(appState);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  document.getElementById('essModeBtns').addEventListener('click', async (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    try {
+      const res = await api('/api/p3/storage/optimize', 'POST', { mode: btn.dataset.mode });
+      appState = res.state;
+      renderAll(appState);
+      showToast(`独立储能策略已切换至：${res.storage.modeLabel}`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  const essSlider = document.getElementById('essSpreadSlider');
+  essSlider.addEventListener('input', () => {
+    document.getElementById('essSpreadVal').textContent = `${essSlider.value} 元`;
+  });
+  essSlider.addEventListener('change', async () => {
+    try {
+      const res = await api('/api/p3/storage/optimize', 'POST', { minSpreadYuan: Number(essSlider.value) });
+      appState = res.state;
+      renderAll(appState);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  document.getElementById('storageSubmitForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api('/api/p3/storage/submit', 'POST', {
+        stationId: appState.p3.storage.activeStation.stationId,
+        mode: appState.p3.storage.config.mode,
+        operator: document.getElementById('essOperator').value,
+        comment: document.getElementById('essComment').value,
+      });
+      appState = res.state;
+      renderAll(appState);
+      showToast(`独立储能日前计划签批成功：${res.receipt.scheduleNo}（循环 ${res.receipt.dailyCycles} 次）`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  // 绿电直连客户切换 / 比例 / 储能协同
+  document.getElementById('greenAssetBtns').addEventListener('click', async (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    try {
+      const res = await api('/api/p3/green/optimize', 'POST', { assetId: btn.dataset.asset });
+      appState = res.state;
+      renderAll(appState);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  const greenSlider = document.getElementById('greenRatioSlider');
+  greenSlider.addEventListener('input', () => {
+    document.getElementById('greenRatioVal').textContent = `${greenSlider.value}%`;
+  });
+  const recalcGreen = async () => {
+    try {
+      const res = await api('/api/p3/green/optimize', 'POST', {
+        targetGreenRatioPct: Number(greenSlider.value),
+        withStorageFirming: document.getElementById('greenFirmingChk').checked,
+      });
+      appState = res.state;
+      renderAll(appState);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  };
+  greenSlider.addEventListener('change', recalcGreen);
+  document.getElementById('greenFirmingChk').addEventListener('change', recalcGreen);
+
+  document.getElementById('greenSubmitForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api('/api/p3/green/submit', 'POST', {
+        assetId: appState.p3.greenDirect.activeAsset.assetId,
+        targetGreenRatioPct: Number(greenSlider.value),
+        withStorageFirming: document.getElementById('greenFirmingChk').checked,
+        operator: document.getElementById('greenOperator').value,
+        comment: document.getElementById('greenComment').value,
+      });
+      appState = res.state;
+      renderAll(appState);
+      showToast(`绿电直连曲线签批报送成功：${res.receipt.bidNo}（匹配率 ${res.receipt.matchRatePct}% · 绿证 ${res.receipt.gecCount} 张）`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+}
+
 async function init() {
   setupTabs();
   setupScenarioControls();
   setupActions();
   setupP2Actions();
+  setupP3Actions();
   try {
     appState = await api('/api/state');
     renderAll(appState);

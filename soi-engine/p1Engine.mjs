@@ -510,7 +510,7 @@ export function createP1Engine(sor) {
     return {
       meta: {
         company: '四川华能能源销售有限公司',
-        platformName: 'AI 原生电力交易与运营平台 · P1+P2 创效版',
+        platformName: 'AI 原生电力交易与运营平台 · P1+P2+P3 全景闭环版',
         phaseDeliverables: [
           '多源时空数据底座',
           '96点负荷/电价概率预测',
@@ -518,6 +518,9 @@ export function createP1Engine(sor) {
           '80%签约红线与人工签批',
           'P2零售套餐智能精算Agent',
           'P2月度/月内仓位运筹助手',
+          'P3母线级VPP聚合优化',
+          'P3独立储能充放与偏差对冲',
+          'P3绿电直连曲线申报优化',
         ],
         currentSlot: formatSlot(scenario.currentSlotIndex),
         generatedAt: nowStr(),

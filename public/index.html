@@ -3,21 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>四川华能能源销售 · AI 原生交易平台（P1+P2 创效版）</title>
+  <title>四川华能能源销售 · AI 原生交易平台（P1+P2+P3 全景闭环版）</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <div class="brand-badge">P1+P2 · AI-NATIVE</div>
+      <div class="brand-badge">P1+P2+P3 · AI-NATIVE</div>
       <div>
-        <h1>四川华能能源销售 · AI 原生交易与运营平台（P1+P2 创效版）</h1>
-        <p>P1：96点预测 · 影子日清 · 80%红线签批 ｜ P2：零售套餐智能精算 Agent · 月度/月内仓位运筹助手</p>
+        <h1>四川华能能源销售 · AI 原生交易与运营平台（P1+P2+P3 全景闭环版）</h1>
+        <p>P1：96点预测 · 影子日清 · 80%红线 ｜ P2：零售精算 · 仓位运筹 ｜ P3：220kV母线VPP · 独立储能 · 绿电直连</p>
       </div>
     </div>
     <div class="layer-pills">
       <span class="pill pill-soe"><i class="dot"></i>SoE 工作台 · 人工签批闭环</span>
-      <span class="pill pill-soi"><i class="dot"></i>SoI 智能中枢 · P1+P2 双核求解</span>
+      <span class="pill pill-soi"><i class="dot"></i>SoI 智能中枢 · 发-售-储-荷协同</span>
       <span class="pill pill-sor"><i class="dot"></i>SoR 集团ERP/交易中心 · 只读镜像</span>
     </div>
   </header>
@@ -29,6 +29,8 @@
     <button class="nav-btn" data-tab="redline">4. 80%红线与人工签批 <span class="badge-count" id="navPropBadge">0</span></button>
     <button class="nav-btn nav-p2" data-tab="retail">5. 零售套餐精算 Agent <span class="p2-tag">P2</span></button>
     <button class="nav-btn nav-p2" data-tab="portfolio">6. 月度/月内仓位运筹 <span class="p2-tag">P2</span></button>
+    <button class="nav-btn nav-p3" data-tab="vpp-ess">7. 母线级 VPP 与独立储能 <span class="p3-tag">P3</span></button>
+    <button class="nav-btn nav-p3" data-tab="green-synergy">8. 绿电直连与源网荷储协同 <span class="p3-tag">P3</span></button>
   </nav>
 
   <!-- 全局情景推演控制条 -->
@@ -95,7 +97,7 @@
 
             <div class="arch-layer arch-soi">
               <div class="arch-label">
-                <span class="layer-code">Layer 2 · SoI ★ P1+P2 新建中枢</span>
+                <span class="layer-code">Layer 2 · SoI ★ P1+P2+P3 新建中枢</span>
                 <strong>AI 智能中间件（确定性求解 + LLM 归因）</strong>
                 <small>不让大模型瞎算价格 · 确定性模型托底</small>
               </div>
@@ -531,6 +533,260 @@
               </div>
             </div>
           </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 7: P3 按 220kV 母线拆分的 VPP 聚合 + 独立储能调度 -->
+    <section class="tab-panel" id="tab-vpp-ess">
+      <div class="metrics-strip" id="p3VppEssStrip"></div>
+
+      <!-- 模块 7A: 母线级 VPP -->
+      <div class="card mt-16">
+        <div class="card-header">
+          <h2>按 220kV 母线拆分的虚拟电厂（VPP）聚合优化（严禁跨母线混报）</h2>
+          <span class="meta-tag" id="vppWaterTag">6 座 220kV 母线独立拆包申报</span>
+        </div>
+        <div class="pf-toolbar">
+          <div class="water-btns" id="vppBusFilterBtns"></div>
+          <div class="p3-controls">
+            <label class="inline-ctrl">
+              <span>触发削峰价（元/MWh）</span>
+              <input type="number" id="vppTriggerInput" min="60" max="780" step="10" placeholder="自动" />
+            </label>
+            <label class="inline-ctrl">
+              <span>客户分润 <strong id="vppShareVal">55%</strong></span>
+              <input type="range" id="vppShareSlider" min="30" max="75" step="5" value="55" />
+            </label>
+            <label class="inline-check">
+              <input type="checkbox" id="vppValleyFillChk" checked />
+              <span>启用低谷填谷套利</span>
+            </label>
+            <button type="button" class="btn-secondary" id="vppRecalcBtn">重算母线策略</button>
+          </div>
+        </div>
+
+        <div class="split-2-1 mt-16">
+          <div>
+            <div class="chart-box">
+              <canvas id="vppBusChart" height="270"></canvas>
+              <div id="vppTooltip" class="chart-tooltip hidden"></div>
+            </div>
+            <div class="chart-legend">
+              <span class="lg-item"><i class="lg-swatch sw-pos"></i>母线削峰响应（MW · 正向）</span>
+              <span class="lg-item"><i class="lg-swatch sw-charge"></i>母线填谷消纳（MW · 负向）</span>
+              <span class="lg-item"><i class="lg-line ln-amber"></i>现货电价（元/MWh · 右轴）</span>
+            </div>
+            <div class="sensitivity-box mt-8" id="vppFormulaAudit"></div>
+          </div>
+
+          <div>
+            <form id="vppSubmitForm">
+              <div class="vpp-bus-list" id="vppBusBidList"></div>
+              <div class="review-form mt-8" style="grid-template-columns:1fr 1fr;">
+                <label>
+                  <span>VPP 合规签批人</span>
+                  <input type="text" id="vppOperator" value="VPP调度官 · 赵工" required />
+                </label>
+                <label>
+                  <span>签批意见</span>
+                  <input type="text" id="vppComment" value="已核对6座220kV母线独立容量与0–800限价，同意分母线申报" />
+                </label>
+                <div class="review-actions">
+                  <span style="font-size:11px;color:#86efac;">护栏：按220kV母线拆包 · 不超可调上限 · 0–800元限价</span>
+                  <button type="submit" class="btn-primary">人工签批并报送母线级 VPP</button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <!-- 模块 7B: 独立储能 24 时段充放电套利与偏差对冲 -->
+      <div class="card mt-16">
+        <div class="card-header">
+          <h2>独立储能电站 24 时段充放电与零售偏差对冲求解器（SOC 10%–90% 护栏）</h2>
+          <span class="meta-tag" id="essStationMeta">AGC / 现货双模协同</span>
+        </div>
+        <div class="pf-toolbar">
+          <div class="water-btns" id="essStationBtns"></div>
+          <div class="water-btns" id="essModeBtns">
+            <button class="seg-btn active" data-mode="hedging">零售偏差对冲协同</button>
+            <button class="seg-btn" data-mode="arbitrage">现货峰谷套利优先</button>
+            <button class="seg-btn" data-mode="longevity">保守延寿（≤1.1循环）</button>
+          </div>
+          <label class="slider-item" style="min-width:190px;">
+            <span>最小峰谷价差阈值：<strong id="essSpreadVal">55 元</strong></span>
+            <input type="range" id="essSpreadSlider" min="15" max="180" step="5" value="55" />
+          </label>
+        </div>
+
+        <div class="split-2-1 mt-16">
+          <div>
+            <div class="chart-box">
+              <canvas id="storageChart" height="270"></canvas>
+              <div id="storageTooltip" class="chart-tooltip hidden"></div>
+            </div>
+            <div class="chart-legend">
+              <span class="lg-item"><i class="lg-swatch sw-pos"></i>储能峰段放电（MW · 正向）</span>
+              <span class="lg-item"><i class="lg-swatch sw-charge"></i>储能谷段充电（MW · 负向）</span>
+              <span class="lg-item"><i class="lg-line ln-cyan"></i>电池 SOC 轨迹（% · 右轴）</span>
+              <span class="lg-item"><i class="lg-line ln-red-dash"></i>SOC 安全红线（10% / 90%）</span>
+            </div>
+            <div class="sensitivity-box mt-8" id="storageFormulaAudit"></div>
+          </div>
+
+          <div>
+            <div class="audit-steps" id="storageBreakdownBox"></div>
+            <form id="storageSubmitForm" class="review-form mt-8" style="grid-template-columns:1fr 1fr;">
+              <label>
+                <span>储能交易签批人</span>
+                <input type="text" id="essOperator" value="储能交易官 · 周工" required />
+              </label>
+              <label>
+                <span>签批意见</span>
+                <input type="text" id="essComment" value="已复核SOC安全区间、等效循环次数与零售晚峰对冲效果" />
+              </label>
+              <div class="review-actions">
+                <span style="font-size:11px;color:#86efac;">护栏：功率≤额定 · SOC∈[10%,90%] · 循环≤2.0次/日</span>
+                <button type="submit" class="btn-primary">人工签批下发储能日前计划</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <!-- P3 VPP + 储能受控写回台账 -->
+      <div class="split-1-1 mt-16">
+        <div class="card">
+          <div class="card-header">
+            <h2>SoR 母线级 VPP 申报回执台账</h2>
+            <span class="meta-tag">按 220kV 母线独立归档</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>回执单号</th>
+                  <th>母线数 / 削峰</th>
+                  <th>日响应量</th>
+                  <th>预期净增收</th>
+                  <th>签批人 &amp; 时间</th>
+                </tr>
+              </thead>
+              <tbody id="vppSubmissionsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>SoR 独立储能日前计划回执台账</h2>
+            <span class="meta-tag">AGC / 现货双轨留痕</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>计划单号</th>
+                  <th>储能电站 / 模式</th>
+                  <th>充 / 放（循环）</th>
+                  <th>日净收益</th>
+                  <th>签批人 &amp; 时间</th>
+                </tr>
+              </thead>
+              <tbody id="essSchedulesBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 8: P3 绿电直连曲线申报优化 & 华能在川“发-售-储-荷”协同闭环 -->
+    <section class="tab-panel" id="tab-green-synergy">
+      <div class="card">
+        <div class="card-header">
+          <h2>华能在川“发 — 售 — 储 — 荷”AI 原生协同闭环价值全景</h2>
+          <span class="meta-tag">P1 稳底盘 + P2 强创效 + P3 拓增量</span>
+        </div>
+        <div class="synergy-loop-grid" id="synergyLoopGrid"></div>
+        <div class="metrics-strip mt-16" id="synergyOverviewStrip"></div>
+      </div>
+
+      <div class="card mt-16">
+        <div class="card-header">
+          <h2>绿电直连 24 时段“发-荷-储”时空匹配与 96 点曲线申报优化</h2>
+          <span class="meta-tag" id="greenAssetMeta">水风光多能互补 + 独立储能绿电平移</span>
+        </div>
+        <div class="pf-toolbar">
+          <div class="water-btns" id="greenAssetBtns"></div>
+          <div class="p3-controls">
+            <label class="inline-ctrl">
+              <span>目标绿电直连比例 <strong id="greenRatioVal">80%</strong></span>
+              <input type="range" id="greenRatioSlider" min="30" max="100" step="5" value="80" />
+            </label>
+            <label class="inline-check">
+              <input type="checkbox" id="greenFirmingChk" checked />
+              <span>协同独立储能吸收弃水弃光、平抑晚峰绿电缺口</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="split-2-1 mt-16">
+          <div>
+            <div class="chart-box">
+              <canvas id="greenDirectChart" height="295"></canvas>
+              <div id="greenTooltip" class="chart-tooltip hidden"></div>
+            </div>
+            <div class="chart-legend">
+              <span class="lg-item"><i class="lg-swatch sw-hydro"></i>华能水电出力（MW）</span>
+              <span class="lg-item"><i class="lg-swatch sw-wind"></i>凉山风电出力（MW）</span>
+              <span class="lg-item"><i class="lg-swatch sw-solar"></i>攀西光伏出力（MW）</span>
+              <span class="lg-item"><i class="lg-line ln-cyan"></i>客户直连目标负荷（MW）</span>
+              <span class="lg-item"><i class="lg-line ln-amber"></i>储能平抑后申报绿电曲线（MW）</span>
+            </div>
+            <div class="sensitivity-box mt-8" id="greenFormulaAudit"></div>
+          </div>
+
+          <div>
+            <div class="audit-steps" id="greenValueBox"></div>
+            <form id="greenSubmitForm" class="review-form mt-8" style="grid-template-columns:1fr 1fr;">
+              <label>
+                <span>绿电直连签批人</span>
+                <input type="text" id="greenOperator" value="绿电经理 · 孙工" required />
+              </label>
+              <label>
+                <span>申报备注</span>
+                <input type="text" id="greenComment" value="已核验物理专线容量上限、水期绿电溢价红线及绿证核发口径" />
+              </label>
+              <div class="review-actions">
+                <span style="font-size:11px;color:#86efac;">护栏：每时段≤物理专线容量 · 绿电价合规 · 绿证一一溯源</span>
+                <button type="submit" class="btn-primary">人工签批并报送绿电直连曲线</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mt-16">
+        <div class="card-header">
+          <h2>SoR 绿电直连 96 点曲线申报与绿证（GEC）台账</h2>
+          <span class="meta-tag">1 张绿证 = 1 MWh 可再生能源直连电量</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>申报单号</th>
+                <th>直连客户 / 220kV 母线</th>
+                <th>目标比例 / 匹配率</th>
+                <th>日直连绿电 / 绿证</th>
+                <th>日综合创效</th>
+                <th>签批人 &amp; 状态</th>
+              </tr>
+            </thead>
+            <tbody id="greenBidsBody"></tbody>
+          </table>
         </div>
       </div>
     </section>
